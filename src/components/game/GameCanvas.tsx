@@ -15,6 +15,7 @@ import {
 import { IN_AIM_DOWN, IN_AIM_LEFT, IN_AIM_RIGHT, IN_AIM_UP, IN_ATTACK, IN_RANGED, IN_DASH, IN_DOWN, IN_JUMP, IN_LEFT, IN_RIGHT, IN_UP } from "@/game/input";
 import { TEST_ROOM, WORLDS, CAMPAIGN_LEVELS, PRACTICE_LEVELS, type Level } from "@/game/level";
 import { audio, loadAudioSettings, DEFAULT_AUDIO, type AudioSettings } from "@/game/audio";
+import { GRAPHICS_QUALITY_KEY, loadGraphicsQuality, saveGraphicsQuality, type GraphicsQuality } from "@/game/graphics";
 import { InputRecorder, verifyReplay } from "@/game/recorder";
 import { Renderer, VIEW_H, VIEW_W } from "@/game/render";
 import {
@@ -221,6 +222,8 @@ interface PendingUpload {
 const BEST_KEY = "xdm-best-run";
 const WELCOME_KEY = "xdm-welcome-seen-v1";
 const CAMERA_COMFORT_KEY = "xdm-camera-comfort";
+// Kept for older saved settings that stored the toggle before the quality selector existed.
+const LEGACY_REDUCED_MOTION_KEY = "xdm-reduced-motion";
 
 export function GameCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -265,6 +268,8 @@ export function GameCanvas() {
   const [combatHud, setCombatHud] = useState({ charge: 0, cooldown: 0 });
   const [hud, setHud] = useState<Hud>({ frames: 0, deaths: 0, kills: 0, boost: 0, switchMask: 0, loadout: emptyLoadout() });
   const [sound, setSound] = useState<AudioSettings>(DEFAULT_AUDIO);
+  const [graphics, setGraphics] = useState<GraphicsQuality>("full");
+  const graphicsRef = useRef<GraphicsQuality>("full");
   const [cameraComfort, setCameraComfort] = useState(true);
   const cameraComfortRef = useRef(true);
   const [controls, setControls] = useState<ControlSettings>(() => defaultControlSettings());
@@ -426,6 +431,16 @@ export function GameCanvas() {
     } catch {
       // The comfortable default still applies when storage is unavailable.
     }
+    let quality = loadGraphicsQuality();
+    try {
+      const legacy = localStorage.getItem(LEGACY_REDUCED_MOTION_KEY);
+      if (quality === "full" && legacy === "on") quality = "calm";
+      localStorage.removeItem(LEGACY_REDUCED_MOTION_KEY);
+    } catch {
+      // The default quality still applies when storage is unavailable.
+    }
+    graphicsRef.current = quality;
+    setGraphics(quality);
     const savedControls = loadControlSettings();
     controlsRef.current = savedControls;
     setControls(savedControls);
@@ -484,6 +499,12 @@ export function GameCanvas() {
     } catch {
       // The setting still works for this session.
     }
+  };
+
+  const changeGraphics = (quality: GraphicsQuality) => {
+    graphicsRef.current = quality;
+    setGraphics(quality);
+    saveGraphicsQuality(quality);
   };
 
   const dismissWelcome = () => {
@@ -790,7 +811,7 @@ export function GameCanvas() {
     chooseChest(s, index);
     const selection = [...chestSelectionRef.current, index];
     chestSelectionRef.current = selection;
-    rendererRef.current.onEvents(s, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    rendererRef.current.onEvents(s, graphicsRef.current === "calm");
     setHud(current => ({ ...current, loadout: [...s.loadout] }));
     if (s.pendingChest >= 0) {
       setChest({ offer: [...s.pendingOffer], picks: [...s.pendingPicks], boss: !!(s.air || s.boss) });
@@ -938,7 +959,6 @@ export function GameCanvas() {
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     ctx.imageSmoothingEnabled = false;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
     let last = performance.now();
     let acc = 0;
@@ -1027,7 +1047,7 @@ export function GameCanvas() {
             input |= readMouseAimInput(canvas, s, rendererRef.current, aimPointerRef.current);
           }
           recordGameplayStep(lv, s, recRef.current, input, cinematicRef.current);
-          rendererRef.current.onEvents(s, reduced);
+          rendererRef.current.onEvents(s, graphicsRef.current === "calm");
           const ev = s.events;
           if (ev & EV_FINISHER) audio.sfx("finisher");
           else if (ev & EV_PLAYER_SHOT) audio.sfx("shot");
@@ -1082,7 +1102,7 @@ export function GameCanvas() {
           if (s.dark && s.dark.phase === 2 && !s.dark.cleared) audio.playMusic(s.dark.attack === "blacksun" && s.dark.t < 300 ? "dark_black_sun" : "dark_p3");
           if (s.pendingTransition >= 0) { audio.sfx("darkFloor"); beginCinematic(transitionScene(s.pendingTransition)); acc = 0; break; }
           if (s.dark?.cleared && !bossDefeatPlayedRef.current && !killFreezeDoneRef.current) {
-            killFreezeDoneRef.current = true; killFreezeRef.current = reduced ? 1 : 900;
+            killFreezeDoneRef.current = true; killFreezeRef.current = graphicsRef.current === "calm" ? 1 : 900;
             audio.sfx("darkKill"); audio.setDuck(true); acc = 0; break;
           }
           if (s.dark?.cleared && !bossDefeatPlayedRef.current) {
@@ -1135,7 +1155,7 @@ export function GameCanvas() {
       }
       ctx.setTransform(displayScale, 0, 0, displayScale, 0, 0);
       ctx.imageSmoothingEnabled = false;
-      renderer.reducedMotion = reduced;
+      renderer.reducedMotion = graphicsRef.current === "calm";
       renderer.cameraComfort = cameraComfortRef.current;
       // Hit-stop: hold the frame for the first 150 ms, then slow-mo at 20% speed.
       const freezeMs = killFreezeRef.current;
@@ -1410,6 +1430,26 @@ export function GameCanvas() {
                     <span className="block text-xs font-bold text-muted-foreground">بدون اهتزاز، ومع انتقال أخف عند تغيير الاتجاه.</span>
                   </span>
                 </label>
+                <div className="flex min-h-11 items-start gap-3 border-t border-primary/30 pt-3 text-start">
+                  <span className="flex-1">
+                    <span className="block font-black">جودة الرسوم</span>
+                    <span className="block text-xs font-bold text-muted-foreground">تتحكم بالأجنحة المرفرفة، والعباءة والشرائط المتحركة، والجمرات والتفاصيل الزينة.</span>
+                  </span>
+                  <span role="radiogroup" aria-label="جودة الرسوم" className="flex shrink-0 gap-1">
+                    {(["full", "calm"] as const).map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        role="radio"
+                        aria-checked={graphics === q}
+                        onClick={() => changeGraphics(q)}
+                        className={`rounded-md border px-2 py-1 text-xs font-bold ${graphics === q ? "border-accent bg-accent/20 text-accent" : "border-primary/40 bg-background/70 hover:bg-card"}`}
+                      >
+                        {q === "full" ? "الرسوم الكاملة" : "الرسوم الهادئة"}
+                      </button>
+                    ))}
+                  </span>
+                </div>
               </div>
               <div className="w-full max-w-md border-y border-primary/30 py-3">
                 <TouchSettings settings={touchSettings} onChange={changeTouchSettings} />
