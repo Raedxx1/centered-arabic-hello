@@ -1,5 +1,5 @@
 // Heuristic bot used to prove and tune the final boss phases. Test-only.
-import { DARK_TUNING, crystalBox, darkMirror, darkSlashBox, pillarHeight, segmentBounds, type DarkState } from "../game/dark";
+import { DARK_TUNING, crystalBox, darkMirror, darkSlashBox, clonePosition, pillarHeight, segmentBounds, type DarkState } from "../game/dark";
 import { EV_BOSS_HURT } from "../game/boss";
 import { IN_AIM_DOWN, IN_AIM_LEFT, IN_AIM_RIGHT, IN_AIM_UP, IN_ATTACK, IN_DASH, IN_JUMP, IN_LEFT, IN_RANGED, IN_RIGHT } from "../game/input";
 import type { Level } from "../game/level";
@@ -21,6 +21,17 @@ export function sunTarget(d: DarkState, px: number, py: number): { x: number; y:
  * Aim, ranged shots and the charged wave. Pointed at the boss, except while the Black Sun charges (the crystals
  * are the only target) and never firing plain shots into the mirror guard, which would throw them back.
  */
+/** A live echo clone inside sword range. The bot never swings then, so its no-hit routes stay the pre-dispel ones. */
+function cloneInSwordRange(s: SimState): boolean {
+  const d = s.dark; if (!d || d.phase !== 2) return false; const p = s.player;
+  for (const c of d.clones) {
+    if (c.age < DARK_TUNING.echo.fade) continue;
+    const at = clonePosition(d, c); if (!at) continue;
+    if (Math.abs(at.x / SUB - (p.x / SUB + 5)) < 16 && Math.abs(at.y / SUB - (p.y / SUB + 9)) < 20) return true;
+  }
+  return false;
+}
+
 export function attackOverlay(s: SimState): number {
   const d = s.dark; if (!d) return 0;
   const p = s.player; const crystal = sunTarget(d, p.x / SUB + 5, p.y / SUB + 9);
@@ -29,8 +40,8 @@ export function attackOverlay(s: SimState): number {
   let input = (ax > 0 ? IN_AIM_RIGHT : ax < 0 ? IN_AIM_LEFT : 0) | (ay > 0 ? IN_AIM_DOWN : ay < 0 ? IN_AIM_UP : 0);
   const len = Math.hypot(ax, ay) || 1; const miss = Math.abs(dx * ay - dy * ax) / len; const dist = Math.hypot(dx, dy);
   if (miss < (crystal ? 7 : 13) && p.rangedCooldown === 0 && (s.frame & 1) === 0 && !darkMirror(d)) input |= IN_RANGED;
-  if (p.finisherCooldown === 0 && !(p.charge >= 30 && miss < 16 && dist < 92)) input |= IN_ATTACK;
-  else if (p.finisherCooldown > 0 && dist < 34 && (s.frame & 1) === 1) input |= IN_ATTACK;
+  if (!cloneInSwordRange(s) && p.finisherCooldown === 0 && !(p.charge >= 30 && miss < 16 && dist < 92)) input |= IN_ATTACK;
+  else if (!cloneInSwordRange(s) && p.finisherCooldown > 0 && dist < 34 && (s.frame & 1) === 1) input |= IN_ATTACK;
   return input;
 }
 

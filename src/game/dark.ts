@@ -386,7 +386,7 @@ export function updateFinale(arena: FinaleArena, d: DarkState, p: Player, hits: 
       if (c.age < DARK_TUNING.echo.fade) continue; // still materializing, harmless and unhittable
       const at = clonePosition(d, c); if (!at) continue;
       if (hits({ x: Math.floor(at.x / SUB) + 1, y: Math.floor(at.y / SUB) + 2, w: 12, h: 18 })) {
-        d.meleeLatch = true; d.clones.splice(i, 1); p.finisherCooldown = 0; events |= EV_BOSS_HIT;
+        d.meleeLatch = true; d.clones.splice(i, 1); events |= EV_BOSS_HIT;
         break;
       }
     }

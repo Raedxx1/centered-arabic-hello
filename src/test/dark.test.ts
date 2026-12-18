@@ -207,10 +207,12 @@ describe("final boss xdream_dark — phase 2 and the first fall", () => {
     expect(clonePosition(d, d.clones[0]!)?.x).toBe(path[path.length - 1 - 90]);
     expect(clonePosition(d, d.clones[1]!)?.x).toBe(path[path.length - 1 - 180]);
     expect(d.playerHp).toBe(3); // walking away from your own echo is safe
+    // Re-arm the echo: the shorter clone life expires the first pair before the trap springs.
+    d.attack = "echo"; d.t = 0;
     for (let i = 0; i < 200; i++) updateFinale(arena, d, p, () => false);
     expect(d.playerHp).toBeLessThan(3); // standing still is not
     expect(d.clones.length).toBeLessThanOrEqual(E.max);
-    for (let i = 0; i < E.life; i++) updateFinale(arena, d, hero(40 + (i % 2) * 300), () => false);
+    for (let i = 0; i < E.life; i++) { updateFinale(arena, d, hero(40 + (i % 2) * 300), () => false); if (d.attack !== "echo" && d.attack !== "lazy") { d.attack = "lazy"; d.t = -100000; } }
     expect(d.clones).toHaveLength(0);
   });
   it("orbs can be popped for a charged-wave refund and are harmless until fired", () => {

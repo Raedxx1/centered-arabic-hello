@@ -5,7 +5,7 @@ import { paintRevealed, paintVeiled, VEILED_H, VEILED_W, type DarkPalette, type 
 import { cinematicCard, cinematicFalling, cinematicLine, cinematicRevealed, FALL_SCENE_MS, type BossCinematic } from "./bossCinematic";
 import { BASE_SKINS as SKINS } from "./skins";
 import { getSkinCanvas } from "./skinSprites";
-import { batSprite, blackSunSprite, blit, cageSprite, dashFlameSprite, drawChainAttack, drawEchoClone, drawGroundRune, drawShadowSlash, drawWindCloth, featherSprite, flameWaveSprite, geyserSprite, meteorBlastSprite, meteorSprite, mirrorShieldSprite, ravenSprite, spiritSprite, summonRuneSprite, sunCrystalSprite, thornPillarSprite, voidBeamSprite, type AttackInk } from "./darkMinions";
+import { batSprite, blackSunSprite, blit, cageSprite, dashFlameSprite, drawChainAttack, drawEchoClone, drawEchoDispel, drawGroundRune, drawShadowSlash, drawWindCloth, featherSprite, flameWaveSprite, geyserSprite, meteorBlastSprite, meteorSprite, mirrorShieldSprite, ravenSprite, spiritSprite, summonRuneSprite, sunCrystalSprite, thornPillarSprite, voidBeamSprite, type AttackInk } from "./darkMinions";
 
 const ROLES = ["ink", "cloak", "cloakShade", "trim", "trimLight", "void", "eye", "pale", "deadly", "core", "shoot", "sky", "skyLow", "stone", "stoneLight", "stoneShade", "candle", "banner", "moon", "glass", "spike", "dungeon", "dungeonLow", "brick", "brickLight", "brickShade", "torch", "metal", "metalShade", "flame", "water", "clone", "abyss", "abyssLow", "crack", "basalt", "basaltLight", "basaltShade", "lava", "lavaLight", "body", "bodyShade", "sun", "crystal", "dawn", "dawnLight", "grass", "grassShade"] as const;
 type Role = typeof ROLES[number];
@@ -403,13 +403,17 @@ function drawDungeonHazards(ctx: CanvasRenderingContext2D, arena: FinaleArena, d
       blit(ctx, dashFlameSprite(frame + i, flameInk), pt.x, pt.y, angle, false, fade);
     });
   }
-  // B3/C3: the echo preserves the hero's real silhouette instead of a box-shaped dummy.
+  // B3/C3: the echo preserves the hero's real silhouette and faces where it walks.
   const echoInk: AttackInk = { ink: P.ink, body: P.clone, shade: P.void, edge: P.trimLight, glow: P.trim, core: P.eye };
   for (const c of d.clones) {
     const at = clonePosition(d, c); if (!at) continue;
     const x = Math.round(at.x / 256), y = Math.round(at.y / 256); const E = T.echo;
+    const prev = clonePosition({ ...d, phaseFrame: d.phaseFrame - 1 }, c);
+    const facing = prev && at.x !== prev.x ? (at.x > prev.x ? 1 : -1) : d.facing;
     const alpha = c.age > E.life - 40 && blink ? .4 : .9;
-    drawEchoClone(ctx, original, x, y, frame + c.delay, echoInk, Math.min(1, c.age / E.fade), alpha);
+    drawEchoClone(ctx, original, x, y, frame + c.delay, echoInk, Math.min(1, c.age / E.fade), alpha, facing);
+    // The last quarter-second: the echo dissolves in a purple pixel burst.
+    if (c.age >= E.life - 24) drawEchoDispel(ctx, x, y, c.age - (E.life - 24), echoInk);
   }
 }
 const TAUNTS_P2 = ["لسا واقف؟", "الأرض تخونك…", "اسمع صدى خطواتك.", "هم يتفرجون عليك.", "تعبت؟ أنا لا."] as const;
