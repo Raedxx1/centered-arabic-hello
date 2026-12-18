@@ -397,21 +397,51 @@ function echoImage(original: HTMLCanvasElement, color: string): HTMLCanvasElemen
   echoCache.set(original, c); return c;
 }
 
-/** The player's actual silhouette, with torn shadow trails and bright eyes, replaces the old block clone. */
-export function drawEchoClone(ctx: CanvasRenderingContext2D, original: HTMLCanvasElement | null, x: number, y: number, frame: number, c: AttackInk, fade: number, alpha: number) {
+/** The player's actual silhouette, flipped to its movement direction, bobbing and trailing smoke; replaces the old block clone. */
+export function drawEchoClone(ctx: CanvasRenderingContext2D, original: HTMLCanvasElement | null, x: number, y: number, frame: number, c: AttackInk, fade: number, alpha: number, facing = 1) {
   ctx.save(); ctx.globalAlpha *= alpha; const baseAlpha = ctx.globalAlpha;
   if (fade < 1) {
     ctx.strokeStyle = c.edge; ctx.setLineDash([2, 2]); ctx.globalAlpha *= .35 + fade * .55;
     ctx.beginPath(); ctx.moveTo(x + 5, y - 3); ctx.lineTo(x + 11, y + 3); ctx.lineTo(x + 10, y + 17); ctx.lineTo(x + 5, y + 21); ctx.lineTo(x, y + 17); ctx.lineTo(x - 1, y + 3); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
   }
-  if (original) ctx.drawImage(echoImage(original, c.body), Math.round(x - 1), Math.round(y - 2));
-  else blit(ctx, spiritSprite(frame, c.body, c.edge, c.core, c.ink), x + 5, y + 10, 0, false, .9);
-  ctx.fillStyle = c.core; ctx.globalAlpha *= .8;
-  for (const ex of [x + 3, x + 7]) { ctx.beginPath(); ctx.moveTo(ex, y + 3); ctx.lineTo(ex + 1.5, y + 4); ctx.lineTo(ex, y + 5); ctx.fill(); }
+  // Phantom bob plus a run-cycle squish: the echo never sits perfectly still.
+  const bob = Math.sin(frame / 6) * 1.2;
+  const squish = 1 + Math.sin(frame / 6) * .04;
+  if (original) {
+    ctx.save(); ctx.translate(Math.round(x), Math.round(y - bob + 10)); ctx.scale(facing, 1 / squish); ctx.scale(1, squish);
+    ctx.drawImage(echoImage(original, c.body), -6, -12);
+    ctx.restore();
+  }
+  else blit(ctx, spiritSprite(frame, c.body, c.edge, c.core, c.ink), x + 5, y + 10 + bob, 0, facing < 0, .9);
+  // Pulsing spectral eyes, brighter as the echo matures.
+  const glow = .55 + .35 * Math.sin(frame / 4);
+  ctx.fillStyle = c.core; ctx.globalAlpha = baseAlpha * glow;
+  for (const ex of [x + 3, x + 7]) { ctx.beginPath(); ctx.moveTo(ex, y + 3 + bob); ctx.lineTo(ex + 1.5, y + 4 + bob); ctx.lineTo(ex, y + 5 + bob); ctx.fill(); }
+  // Smoke trail and dark flame wisps rising off the silhouette.
   if (fade >= 1) for (let i = 0; i < 3; i++) {
     const yy = y + 17 + i * 3, drift = Math.sin(frame / 5 + i) * 2;
     ctx.strokeStyle = i % 2 ? c.edge : c.body; ctx.globalAlpha = baseAlpha * (.6 - i * .15);
     ctx.beginPath(); ctx.moveTo(x + 2 + i * 3, yy); ctx.quadraticCurveTo(x + drift, yy + 4, x + 4 + drift, yy + 7); ctx.stroke();
   }
+  ctx.fillStyle = c.body; ctx.globalAlpha = baseAlpha * (.5 - .15 * (Math.floor(frame / 3) % 2));
+  for (let i = 0; i < 4; i++) {
+    const wx = x + 2 + (i * 4 + (facing > 0 ? -1 : 1) * (frame / 3 % 8)) % 12;
+    const wy = y + 2 + Math.sin(frame / 7 + i * 2.1) * 4 + i * 3;
+    ctx.fillRect(Math.round(wx), Math.round(wy), 2, 2);
+  }
+  ctx.restore();
+}
+
+/** Purple pixel burst where a dispelled echo stood; renderer-only, drawn from its own fade clock. */
+export function drawEchoDispel(ctx: CanvasRenderingContext2D, x: number, y: number, since: number, c: AttackInk) {
+  const k = Math.min(1, since / 24); if (k >= 1) return;
+  ctx.save(); ctx.globalAlpha = (1 - k) * .9;
+  ctx.fillStyle = c.glow;
+  for (let i = 0; i < 10; i++) {
+    const a = i * Math.PI / 5 + since / 30; const dist = 3 + k * (10 + (i % 3) * 4);
+    ctx.fillRect(Math.round(x + Math.cos(a) * dist), Math.round(y + 10 + Math.sin(a) * dist * .7), 2, 2);
+  }
+  ctx.strokeStyle = c.edge; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.ellipse(x, y + 10, 4 + k * 12, (4 + k * 12) * .45, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.restore();
 }

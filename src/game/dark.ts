@@ -41,7 +41,7 @@ export const DARK_TUNING = {
   hover: { speed: 640, baseY: 104, ampX: 6, ampY: 16 },
   whip: { telegraph: 30, sweep: 60, second: 45, len: 72, thick: 6, heights: [2, 40, 80] as readonly number[], end: 150 },
   orbs: { count: 8, orbit: 60, gap: 14, speed: 512, radius: 22, life: 240, end: 190 },
-  echo: { telegraph: 24, delays: [90, 180] as readonly number[], fade: 30, life: 420, max: 3, history: 240, end: 60 },
+  echo: { telegraph: 24, delays: [90, 180] as readonly number[], fade: 30, life: 260, max: 3, history: 240, end: 60 },
   cages: { marker: 36, fall: 12, solid: 120, cols: [7, 15, 22] as readonly number[], end: 80 },
   dash: { telegraph: 30, frames: 16, flame: 60, length: 240, recovery: 24, radius: 5 },
   nova: { travel: 40, second: 30, count: 12, speed: 400, life: 220, end: 100 },
@@ -378,6 +378,18 @@ export function updateFinale(arena: FinaleArena, d: DarkState, p: Player, hits: 
     const r = shotRadius(s.kind); const box = { x: Math.floor(s.x / SUB) - r, y: Math.floor(s.y / SUB) - r, w: r * 2, h: r * 2 };
     if (s.kind === "paleDagger" && hits(box)) events |= reflectDarkShot(d, s);
     else if ((s.kind === "crow" || s.kind === "orb") && hits(box) && killCrow(s, p)) events |= EV_BOSS_HIT;
+  }
+  // One swing, one target: the sword also dispels echo clones for a charged-wave refund.
+  if (meleeOn && !d.meleeLatch) {
+    for (let i = 0; i < d.clones.length; i++) {
+      const c = d.clones[i]!;
+      if (c.age < DARK_TUNING.echo.fade) continue; // still materializing, harmless and unhittable
+      const at = clonePosition(d, c); if (!at) continue;
+      if (hits({ x: Math.floor(at.x / SUB) + 1, y: Math.floor(at.y / SUB) + 2, w: 12, h: 18 })) {
+        d.meleeLatch = true; d.clones.splice(i, 1); p.finisherCooldown = 0; events |= EV_BOSS_HIT;
+        break;
+      }
+    }
   }
 
   // Attack machine.
