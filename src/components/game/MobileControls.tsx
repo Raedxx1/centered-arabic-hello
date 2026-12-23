@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { ArrowUp, ChevronsRight, Sparkles, Crosshair } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { C } from "@/game/sim";
 import { IN_ATTACK, IN_DASH, IN_JUMP, IN_RANGED } from "@/game/input";
 import { touchDirection, type TouchInputs, type TouchSettings } from "@/game/touchControls";
 
-export function MobileControls({ settings, inputs, charge = 0, cooldown = 0 }: { settings: TouchSettings; inputs: TouchInputs; charge?: number; cooldown?: number }) {
+export const MobileControls = memo(function MobileControls({ settings, inputs, charge = 0, cooldown = 0 }: { settings: TouchSettings; inputs: TouchInputs; charge?: number; cooldown?: number }) {
   const zone = useRef<HTMLDivElement>(null);
   const stick = useRef<HTMLDivElement>(null);
   const knob = useRef<HTMLDivElement>(null);
@@ -81,4 +81,4 @@ export function MobileControls({ settings, inputs, charge = 0, cooldown = 0 }: {
       {action(IN_JUMP, "قفز", ArrowUp, "jump")}
     </div>
   </div>;
-}
+});

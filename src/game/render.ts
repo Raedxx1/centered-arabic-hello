@@ -1,4 +1,6 @@
 // Cosmetic-only renderer. Math.random is fine here: it never touches the sim.
+import { verticalGradientCanvas } from "./canvasCache";
+import { fastCos, fastSin } from "./cosmeticMath";
 import { drawPlayerCombat, drawFinisherMeter } from "./combatRender";
 import { TILE, tileAt, type Level, type ThemeId } from "./level";
 import {
@@ -68,6 +70,12 @@ function loadoutColor(s: SimState): string {
 
 export const VIEW_W = 480;
 export const VIEW_H = 270;
+
+// Particle limits - reduced for mobile performance
+const MAX_PARTICLES = 120;
+const MAX_RINGS = 30;
+const MAX_TRAIL = 20;
+const MAX_EMBERS = 16;
 
 interface Particle {
   x: number;
@@ -280,13 +288,13 @@ function buildBackdrop(id: ThemeId, T: Theme): HTMLCanvasElement[] {
   {
     const [c, g] = makeCanvas(W, H);
     const yAt = (x: number) =>
-      Math.round(150 + Math.sin(x / 70) * 22 + Math.sin(x / 23) * (id === "factory" ? 2 : 8) + Math.sin(x / 160) * 18);
+      Math.round(150 + fastSin(x / 70) * 22 + fastSin(x / 23) * (id === "factory" ? 2 : 8) + fastSin(x / 160) * 18);
     if (id === "sky") {
       // distant cloud banks
       g.fillStyle = T.far;
       for (let x = 0; x < W; x += 30) {
         g.beginPath();
-        g.arc(x + 15, 200 + Math.sin(x / 50) * 12, 34, 0, Math.PI * 2);
+        g.arc(x + 15, 200 + fastSin(x / 50) * 12, 34, 0, Math.PI * 2);
         g.fill();
       }
       g.fillRect(0, 200, W, 80);
@@ -424,12 +432,12 @@ function buildBackdrop(id: ThemeId, T: Theme): HTMLCanvasElement[] {
     g.fillStyle = T.near;
     if (id === "desert") {
       const palm = (x: number, h: number) => {
-        for (let i = 0; i < h; i++) g.fillRect(x + Math.round(Math.sin(i / 14) * 4), H - i, 4, 1);
-        const tx = x + Math.round(Math.sin(h / 14) * 4) + 2;
+        for (let i = 0; i < h; i++) g.fillRect(x + Math.round(fastSin(i / 14) * 4), H - i, 4, 1);
+        const tx = x + Math.round(fastSin(h / 14) * 4) + 2;
         const ty = H - h;
         for (let a = 0; a < 7; a++) {
           const ang = Math.PI + (a / 6) * Math.PI;
-          for (let r = 0; r < 22; r++) g.fillRect(Math.round(tx + Math.cos(ang) * r), Math.round(ty + Math.sin(ang) * r * 0.5 + (r * r) / 40), 2, 2);
+          for (let r = 0; r < 22; r++) g.fillRect(Math.round(tx + fastCos(ang) * r), Math.round(ty + fastSin(ang) * r * 0.5 + (r * r) / 40), 2, 2);
         }
       };
       palm(60, 120);
@@ -468,7 +476,7 @@ function buildBackdrop(id: ThemeId, T: Theme): HTMLCanvasElement[] {
       }
       g.globalAlpha = 1;
     }
-    if (id !== "sky") for (let x = 0; x < W; x += 4) g.fillRect(x, H - 14 - Math.round(Math.sin(x / 30) * 4 + Math.sin(x / 9) * 2), 4, 30);
+    if (id !== "sky") for (let x = 0; x < W; x += 4) g.fillRect(x, H - 14 - Math.round(fastSin(x / 30) * 4 + fastSin(x / 9) * 2), 4, 30);
     layers.push(c);
   }
   return layers;
@@ -496,6 +504,8 @@ export class Renderer {
   sy = 1;
   tilt = 0;
   springAnim = 0;
+  private signWidths = new Map<string, number>();
+  private arenaRemaining: number[] = [];
   wasGround = true;
   trail: { x: number; y: number; life: number; facing: number; pose: Pose }[] = [];
   animation = new PlayerAnimation();
@@ -530,19 +540,27 @@ export class Renderer {
       vignette: vig,
     };
     for (let i = 0; i < 70; i++) this.stars.push({ x: Math.random() * VIEW_W, y: Math.random() * 130, s: Math.random() < 0.15 ? 2 : 1, p: Math.random() * 6 });
-    for (let i = 0; i < 26; i++) this.embers.push({ x: Math.random() * VIEW_W, y: Math.random() * VIEW_H, v: 0.15 + Math.random() * 0.35, p: Math.random() * 6 });
+    for (let i = 0; i < MAX_EMBERS; i++) this.embers.push({ x: Math.random() * VIEW_W, y: Math.random() * VIEW_H, v: 0.15 + Math.random() * 0.35, p: Math.random() * 6 });
   }
 
   burst(x: number, y: number, n: number, colors: string[], speed: number, size = 2, grav = 0.08, glow = false) {
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const s = Math.random() * speed;
+    const requested = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+    const count = Math.min(requested, Math.max(0, MAX_PARTICLES - this.particles.length));
+    if (count === 0 || colors.length === 0) return;
+
+    // Even angular spacing avoids clumps while the offset keeps each burst varied.
+    const angleStep = (Math.PI * 2) / count;
+    const baseAngle = Math.random() * angleStep;
+
+    for (let i = 0; i < count; i++) {
+      const a = baseAngle + i * angleStep;
+      const s = speed * (0.5 + Math.random() * 0.5);
       const life = 18 + Math.random() * 24;
       this.particles.push({
         x,
         y,
-        vx: Math.cos(a) * s,
-        vy: Math.sin(a) * s,
+        vx: fastCos(a) * s,
+        vy: fastSin(a) * s,
         life,
         max: life,
         color: colors[i % colors.length] ?? "#fff",
@@ -583,28 +601,28 @@ export class Renderer {
     }
     if (s.events & EV_SHIELD_ABSORB) {
       this.burst(cx, fy - 9, reducedMotion ? 8 : 22, [rarityColor("rare"), "#9ee8ff", "#ffffff"], 2.4, 2, 0, true);
-      this.rings.push({ x: cx, y: fy - 9, r: 5, max: 24, color: rarityColor("rare") });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy - 9, r: 5, max: 24, color: rarityColor("rare") });
     }
     if (s.events & EV_CARD_PICK) {
       this.burst(cx, fy - 9, reducedMotion ? 8 : 30, [loadoutColor(s), "#ffffff"], 3.2, 2, -0.02, true);
-      this.rings.push({ x: cx, y: fy - 9, r: 3, max: 32, color: loadoutColor(s) });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy - 9, r: 3, max: 32, color: loadoutColor(s) });
     }
     if (s.events & EV_FALL_SAVE) {
       this.burst(cx, fy, reducedMotion ? 8 : 26, [rarityColor("rare"), "#ffffff"], 2.6, 2, -0.05, true);
-      this.rings.push({ x: cx, y: fy, r: 3, max: 30, color: rarityColor("rare") });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy, r: 3, max: 30, color: rarityColor("rare") });
     }
     if (s.events & EV_EARTHQUAKE) {
       this.burst(s.combatX, s.combatY, reducedMotion ? 12 : 42, [rarityColor("legendary"), fx.accent, "#ffffff"], 4, 3, 0.08, true);
-      this.rings.push({ x: s.combatX, y: s.combatY, r: 4, max: 64, color: rarityColor("legendary") });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: s.combatX, y: s.combatY, r: 4, max: 64, color: rarityColor("legendary") });
       if (!reducedMotion) { this.shake = 7; this.flash = 0.25; }
     }
     if (s.events & EV_SWITCH) {
       this.burst(cx, fy - 9, 16, [ENEMY_PALETTE.teal, ENEMY_PALETTE.shine, ENEMY_PALETTE.amber], 1.8, 1, 0.02, true);
-      this.rings.push({ x: cx, y: fy - 9, r: 2, max: 20, color: ENEMY_PALETTE.teal });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy - 9, r: 2, max: 20, color: ENEMY_PALETTE.teal });
     }
     if (s.events & EV_SHOT_BREAK) {
       this.burst(s.combatX, s.combatY, 10, [ENEMY_PALETTE.teal, ENEMY_PALETTE.shine, ENEMY_PALETTE.amber], 1.8, 1, 0.02, true);
-      this.rings.push({ x: s.combatX, y: s.combatY, r: 2, max: 12, color: ENEMY_PALETTE.teal });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: s.combatX, y: s.combatY, r: 2, max: 12, color: ENEMY_PALETTE.teal });
     }
     for (const enemy of s.enemies) {
       if (enemy.state === "punch" && enemy.timer === 1) {
@@ -617,7 +635,7 @@ export class Renderer {
     }
     if (s.events & EV_FINISHER) {
       this.burst(cx, fy - 9, 28, [worldTheme("sky").topHi, worldTheme("factory").sun[0]], 3, 2, 0, true);
-      this.rings.push({ x: cx, y: fy - 9, r: 3, max: 36, color: worldTheme("factory").sun[0] });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy - 9, r: 3, max: 36, color: worldTheme("factory").sun[0] });
       if (!reducedMotion) { this.shake = 5; this.flash = 0.15; }
     }
     if (s.events & EV_ATTACK) {
@@ -625,7 +643,7 @@ export class Renderer {
     }
     if (s.events & EV_KILL) {
       this.burst(s.combatX, s.combatY, 30, fx.boom, 3.4, 3, 0.05, true);
-      this.rings.push({ x: s.combatX, y: s.combatY, r: 3, max: 30, color: fx.boom[0] ?? fx.accent });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: s.combatX, y: s.combatY, r: 3, max: 30, color: fx.boom[0] ?? fx.accent });
       if (!reducedMotion) this.shake = Math.max(this.shake, 5);
     }
     if (s.events & EV_ENEMY_HIT) {
@@ -646,14 +664,14 @@ export class Renderer {
     if (s.events & EV_DASH) {
       const dashColors = stats.electricDash ? [rarityColor("epic"), rarityColor("rare"), "#ffffff"] : fx.dash;
       this.burst(cx, fy - 9, 14, dashColors, 2.2, 2, 0, true);
-      this.rings.push({ x: cx, y: fy - 9, r: 4, max: 22, color: dashColors[0] ?? "#ffb347" });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy - 9, r: 4, max: 22, color: dashColors[0] ?? "#ffb347" });
       this.sx = 1.35;
       this.sy = 0.75;
     }
     if (s.events & EV_BOMB) {
       this.burst(cx, fy, 34, fx.boom, 4, 3, 0.06, true);
       this.burst(cx, fy, 14, ["#3a3346", "#5a5068"], 1.5, 4, -0.02);
-      this.rings.push({ x: cx, y: fy, r: 4, max: 48, color: fx.boom[1] ?? "#ffe066" });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy, r: 4, max: 48, color: fx.boom[1] ?? "#ffe066" });
       this.sx = 0.7;
       this.sy = 1.35;
       if (!reducedMotion) this.flash = 0.5;
@@ -666,7 +684,7 @@ export class Renderer {
     }
     if (s.events & EV_CHECKPOINT) {
       this.burst(cx, fy - 10, 24, ["#ffe066", "#ffb347", "#ffffff"], 2.5, 2, 0.03, true);
-      this.rings.push({ x: cx, y: fy - 10, r: 2, max: 30, color: "#ffe066" });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy - 10, r: 2, max: 30, color: "#ffe066" });
     }
     if (s.events & EV_FINISH) {
       this.burst(cx, fy - 10, 60, ["#ffe066", "#7cf2c5", "#ff4fd8", "#ffffff"], 4, 3, 0.04, true);
@@ -674,7 +692,7 @@ export class Renderer {
     }
     if (s.events & EV_DIE) {
       this.burst(cx, fy - 9, 36, fx.die, 3.5, 3, 0.1, false);
-      this.rings.push({ x: cx, y: fy - 9, r: 4, max: 40, color: fx.die[1] ?? "#ff6b1a" });
+      if (this.rings.length < MAX_RINGS) this.rings.push({ x: cx, y: fy - 9, r: 4, max: 40, color: fx.die[1] ?? "#ff6b1a" });
       if (!reducedMotion) {
         this.shake = 7;
         this.flash = 0.35;
@@ -704,7 +722,6 @@ export class Renderer {
       TA = { tiles: buildTiles(T, level.theme), back: buildBackdrop(level.theme, T) };
       this.themes.set(level.theme, TA);
     }
-    const A = { ...A0, ...TA };
     const signs = level.signs;
     this.t += 1;
     const t = this.t;
@@ -716,10 +733,10 @@ export class Renderer {
     const pose = this.animation.sample(s);
     const stats = cardStats(s.loadout);
     const cardGlow = loadoutColor(s);
-    if (!this.reducedMotion && s.loadout.some(count => count > 0) && s.deadTimer === 0 && t % 10 === 0 && this.particles.length < 180) {
+    if (!this.reducedMotion && s.loadout.some(count => count > 0) && s.deadTimer === 0 && t % 10 === 0 && this.particles.length < MAX_PARTICLES) {
       this.particles.push({ x: px + PW / 2, y: py + 8, vx: (Math.random() - .5) * .8, vy: -.35, life: 18, max: 18, color: cardGlow, size: 1, grav: -.01, glow: true });
     }
-    if (p.dashTimer > 0 && t % 2 === 0) this.trail.push({ x: px, y: py, life: 12, facing: p.facing, pose });
+    if (p.dashTimer > 0 && t % 2 === 0 && this.trail.length < MAX_TRAIL) this.trail.push({ x: px, y: py, life: 12, facing: p.facing, pose });
     if (s.deadTimer === 0 && t % 4 === 0 && pose.st === "wallslide") {
       this.burst(px + PW / 2 + p.wallDir * 7, py + 9, 2, skin.fx.dust, 0.6, 1, 0.08);
     }
@@ -728,14 +745,14 @@ export class Renderer {
     }
 
     // spark from fuse while running
-    if (isDream && s.deadTimer === 0 && t % 3 === 0) {
+    if (isDream && s.deadTimer === 0 && t % 3 === 0 && this.particles.length < MAX_PARTICLES) {
       const fx = px + PW / 2 - p.facing * 4;
       const fy = py + PH - 22;
       this.particles.push({ x: fx, y: fy, vx: (Math.random() - 0.5) * 0.6, vy: -Math.random() * 0.8, life: 12, max: 12, color: p.bombAvailable ? "#ffe066" : "#777", size: 1, grav: 0.02, glow: true });
     }
     // Per-skin ambient particles are cosmetic and do not affect simulation.
     const amb = skin.fx.ambient;
-    if (amb && s.deadTimer === 0 && t % amb.every === 0) {
+    if (amb && s.deadTimer === 0 && t % amb.every === 0 && this.particles.length < MAX_PARTICLES) {
       this.particles.push({
         x: px + PW / 2 + (Math.random() - 0.5) * 12,
         y: py + 4 + Math.random() * 12,
@@ -786,24 +803,23 @@ export class Renderer {
     const cy = Math.round(this.camY + sy);
 
     // sky
-    const grad = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-    grad.addColorStop(0, T.sky[0]);
-    grad.addColorStop(0.45, T.sky[1]);
-    grad.addColorStop(0.75, T.sky[2]);
-    grad.addColorStop(1, T.sky[3]);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-    if (T.stars) for (const st of this.stars) {
-      const a = 0.4 + 0.6 * Math.abs(Math.sin(t / 40 + st.p));
-      ctx.fillStyle = `rgba(255,240,220,${a})`;
-      ctx.fillRect(Math.round((st.x - cx * 0.03 + VIEW_W * 4) % VIEW_W), st.y, st.s, st.s);
+    const skyGrad = verticalGradientCanvas(
+      [[0, T.sky[0]], [0.45, T.sky[1]], [0.75, T.sky[2]], [1, T.sky[3]]],
+      VIEW_H,
+    );
+    ctx.drawImage(skyGrad, 0, 0, VIEW_W, VIEW_H);
+    if (T.stars) {
+      ctx.fillStyle = "#fff0dc";
+      for (const st of this.stars) {
+        ctx.globalAlpha = 0.4 + 0.6 * Math.abs(fastSin(t / 40 + st.p));
+        ctx.fillRect(Math.round((st.x - cx * 0.03 + VIEW_W * 4) % VIEW_W), st.y, st.s, st.s);
+      }
+      ctx.globalAlpha = 1;
     }
     // Each skyline has its own landmark, not the same moon over recolored scenery.
     const sunX = 330 - cx * 0.04;
     const sunY = 140 - cy * 0.05;
-    const sg = ctx.createLinearGradient(0, sunY - 50, 0, sunY + 50);
-    sg.addColorStop(0, T.sun[0]);
-    sg.addColorStop(1, T.sun[1]);
+    const sg = verticalGradientCanvas([[0, T.sun[0]], [1, T.sun[1]]], 100);
     ctx.save();
     ctx.globalAlpha = 0.12;
     ctx.fillStyle = T.sunHalo;
@@ -812,7 +828,8 @@ export class Renderer {
     ctx.fill();
     ctx.globalAlpha = 1;
     if (level.theme === "desert") {
-      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sunX, sunY, 31, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(sunX, sunY, 31, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(sg, sunX - 32, sunY - 50, 64, 100); ctx.restore();
       ctx.fillStyle = T.sky[1]; ctx.beginPath(); ctx.arc(sunX + 12, sunY - 7, 27, 0, Math.PI * 2); ctx.fill();
     } else if (level.theme === "arcade") {
       ctx.strokeStyle = T.accent; ctx.lineWidth = 2;
@@ -828,7 +845,8 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(sunX, sunY, 32, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = T.topHi; for (let i = 0; i < 6; i++) ctx.fillRect(sunX - 23, sunY - 20 + i * 8, 46, 2);
     } else {
-      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sunX, sunY - 35, 24, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.arc(sunX, sunY - 35, 24, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(sg, sunX - 25, sunY - 50, 50, 100); ctx.restore();
       ctx.strokeStyle = T.topHi; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(sunX - 65, sunY + 15); ctx.lineTo(sunX - 45, sunY - 18); ctx.lineTo(sunX - 25, sunY + 15); ctx.lineTo(sunX - 45, sunY + 36); ctx.closePath(); ctx.stroke();
     }
@@ -836,7 +854,7 @@ export class Renderer {
 
     // parallax layers
     const factors = [0.12, 0.28, 0.5];
-    A.back.forEach((layer, i) => {
+    TA.back.forEach((layer, i) => {
       const f = factors[i] ?? 0.3;
       const off = -((cx * f) % layer.width);
       const oy = Math.round(-cy * f * 0.3);
@@ -845,12 +863,9 @@ export class Renderer {
       }
     });
     // haze
-    const haze = ctx.createLinearGradient(0, VIEW_H * 0.55, 0, VIEW_H);
-    haze.addColorStop(0, "transparent");
-    haze.addColorStop(1, T.haze);
+    const hazeGrad = verticalGradientCanvas([[0, "rgba(0,0,0,0)"], [1, T.haze]], Math.max(1, Math.round(VIEW_H * 0.45)));
     ctx.globalAlpha = 0.15;
-    ctx.fillStyle = haze;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.drawImage(hazeGrad, 0, VIEW_H * 0.55, VIEW_W, VIEW_H * 0.45);
     ctx.globalAlpha = 1;
 
     ctx.save();
@@ -870,7 +885,7 @@ export class Renderer {
         const v = Math.floor(hash(tx, ty) * 4);
         if (c === "#") {
           const isTop = tileAt(level, tx, ty - 1) !== "#" && ty < level.height;
-          const img = (isTop ? A.tiles.top : A.tiles.inner)[v];
+          const img = (isTop ? TA.tiles.top : TA.tiles.inner)[v];
           if (img) ctx.drawImage(img, x, y);
           // side shading
           if (tileAt(level, tx - 1, ty) !== "#") {
@@ -912,7 +927,7 @@ export class Renderer {
             ctx.fillStyle = "#ffc2cc";
             ctx.fillRect(bx + 2, y + 6, 1, 2);
           }
-          const pulse = 0.15 + 0.1 * Math.sin(t / 10 + tx);
+          const pulse = 0.15 + 0.1 * fastSin(t / 10 + tx);
           ctx.fillStyle = `rgba(255,61,90,${pulse})`;
           ctx.fillRect(x, y + 4, TILE, TILE - 4);
         } else if (c === "L") {
@@ -922,7 +937,7 @@ export class Renderer {
           ctx.fillStyle = "#ff5a26";
           ctx.fillRect(x, surface + 2, TILE, TILE / 2 - 2);
           ctx.fillStyle = "#ffb347";
-          const wave = Math.round(Math.sin(t / 5 + tx) * 2);
+          const wave = Math.round(fastSin(t / 5 + tx) * 2);
           ctx.fillRect(x, surface + wave, TILE, 2);
           ctx.fillStyle = "#ffe066";
           ctx.fillRect(x + ((t + tx * 3) % 12), surface - 2 - ((t + tx) % 4), 2, 2);
@@ -941,7 +956,7 @@ export class Renderer {
           ctx.fillRect(x + 1, y + 6 - ext + comp, 14, 3);
           ctx.fillStyle = "#d5fff1";
           ctx.fillRect(x + 1, y + 6 - ext + comp, 14, 1);
-          const gl = 0.25 + 0.15 * Math.sin(t / 8);
+          const gl = 0.25 + 0.15 * fastSin(t / 8);
           ctx.fillStyle = `rgba(124,242,197,${gl})`;
           ctx.fillRect(x - 2, y + 2 - ext, 20, 6);
         } else if (c === "C") {
@@ -953,11 +968,11 @@ export class Renderer {
           const col = active ? "#ffb347" : "#5a5068";
           ctx.fillStyle = col;
           for (let i = 0; i < 8; i++) {
-            const wy = Math.round(Math.sin(t / 6 + i / 2) * (active ? 1.2 : 0.5));
+            const wy = Math.round(fastSin(t / 6 + i / 2) * (active ? 1.2 : 0.5));
             ctx.fillRect(x + 8 + i, y - 6 + wy, 1, 6 - Math.floor(i / 3));
           }
           if (active) {
-            ctx.fillStyle = `rgba(255,224,102,${0.18 + 0.08 * Math.sin(t / 7)})`;
+            ctx.fillStyle = `rgba(255,224,102,${0.18 + 0.08 * fastSin(t / 7)})`;
             ctx.beginPath();
             ctx.arc(x + 10, y - 3, 10, 0, Math.PI * 2);
             ctx.fill();
@@ -980,48 +995,96 @@ export class Renderer {
           for (let i = 0; i < 6; i++) {
             const a = t / 15 + (i * Math.PI) / 3;
             ctx.fillStyle = i % 2 ? "#7cf2c5" : "#ff4fd8";
-            ctx.fillRect(Math.round(gx + Math.cos(a) * 11), Math.round(gy - 6 + Math.sin(a) * 18), 2, 2);
+            ctx.fillRect(Math.round(gx + fastCos(a) * 11), Math.round(gy - 6 + fastSin(a) * 18), 2, 2);
           }
         }
       }
 
     this.stageAnimation.sample(level, s.frame, s.switchMask, s.combatMask);
-    drawStage(ctx, level, s.frame, s.switchMask, px + PW / 2, py + PH / 2, cx, this.stageAnimation, this.reducedMotion, s.combatMask, (level.mechanics?.gates ?? []).filter(g => g.arenaId !== undefined).map(g => s.enemies.filter(e => e.arenaId === g.arenaId && e.state !== "dead").length), s.zipline, VIEW_W);
-    if (level.finale && s.dark) drawDarkArena(ctx, level.finale, s.dark, this.reducedMotion ? s.frame : t, this.reducedMotion, A.dream);
+    this.arenaRemaining.length = 0;
+    const gates = level.mechanics?.gates;
+    if (gates?.length) {
+      for (const g of gates) {
+        if (g.arenaId === undefined) continue;
+        let rem = 0;
+        for (const e of s.enemies) if (e.arenaId === g.arenaId && e.state !== "dead") rem++;
+        this.arenaRemaining.push(rem);
+      }
+    }
+    drawStage(ctx, level, s.frame, s.switchMask, px + PW / 2, py + PH / 2, cx, this.stageAnimation, this.reducedMotion, s.combatMask, this.arenaRemaining, s.zipline, VIEW_W);
+    if (level.finale && s.dark) drawDarkArena(ctx, level.finale, s.dark, this.reducedMotion ? s.frame : t, this.reducedMotion, A0.dream);
     if (level.boss && s.boss) drawBossArena(ctx, level.boss, s.boss, this.reducedMotion ? s.frame : t, this.reducedMotion);
 
-    // Enemies and their shots are part of the deterministic simulation.
-    for (const enemy of s.enemies) drawEnemy(ctx, enemy, t);
-    for (const shot of s.shots) drawEnemyShot(ctx, shot, t);
+    // Simulation-owned enemies and shots only reach the painter while their visible work intersects the viewport.
+    const viewRight = cx + VIEW_W;
+    const viewBottom = cy + VIEW_H;
+    for (const enemy of s.enemies) {
+      const enemyX = enemy.x / SUB;
+      const enemyY = enemy.y / SUB;
+      const pad = enemy.kind === "brute" ? 8 : 3;
+      const bodyVisible = rectIntersectsView(
+        enemyX - pad,
+        enemyY - pad,
+        enemy.w + pad * 2,
+        enemy.h + pad * 2,
+        cx,
+        cy,
+        viewRight,
+        viewBottom,
+      );
+      const warningVisible = !bodyVisible && enemyWarningIntersectsView(enemy, cx, cy, viewRight, viewBottom);
+      if (bodyVisible || warningVisible) drawEnemy(ctx, enemy, t, bodyVisible);
+    }
+    for (const shot of s.shots) {
+      const shotX = shot.x / SUB;
+      const shotY = shot.y / SUB;
+      const tailX = shotX - (shot.vx / SUB) * 7;
+      const tailY = shotY - (shot.vy / SUB) * 7;
+      const left = Math.min(shotX, tailX) - 6;
+      const top = Math.min(shotY, tailY) - 6;
+      const right = Math.max(shotX, tailX) + 6;
+      const bottom = Math.max(shotY, tailY) + 6;
+      if (right >= cx && left <= viewRight && bottom >= cy && top <= viewBottom) drawEnemyShot(ctx, shot, t);
+    }
 
     // signs
-    ctx.font = "bold 9px Cairo, sans-serif";
-    ctx.direction = "rtl";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    for (const sign of signs) {
-      const x = sign.tx * TILE + 8;
-      const y = sign.ty * TILE + 8 + Math.round(Math.sin(t / 30 + sign.tx) * 1);
-      const w = Math.ceil(ctx.measureText(sign.text).width) + 14;
-      ctx.fillStyle = "rgba(255,79,216,0.25)";
-      ctx.fillRect(x - w / 2 - 2, y - 10, w + 4, 20);
-      ctx.fillStyle = "#170d2e";
-      ctx.fillRect(x - w / 2, y - 8, w, 16);
-      ctx.fillStyle = "#ff4fd8";
-      ctx.fillRect(x - w / 2, y - 8, w, 1);
-      ctx.fillRect(x - w / 2, y + 7, w, 1);
-      ctx.fillStyle = "#ffe066";
-      ctx.fillText(sign.text, x, y + 1);
+    if (signs.length > 0) {
+      ctx.font = "bold 9px Cairo, sans-serif";
+      ctx.direction = "rtl";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const sign of signs) {
+        const x = sign.tx * TILE + 8;
+        if (x + 140 < cx || x - 140 > cx + VIEW_W) continue;
+        const y = sign.ty * TILE + 8 + Math.round(fastSin(t / 30 + sign.tx) * 1);
+        let w = this.signWidths.get(sign.text);
+        if (w === undefined) {
+          w = Math.ceil(ctx.measureText(sign.text).width) + 14;
+          this.signWidths.set(sign.text, w);
+        }
+        ctx.fillStyle = "rgba(255,79,216,0.25)";
+        ctx.fillRect(x - w / 2 - 2, y - 10, w + 4, 20);
+        ctx.fillStyle = "#170d2e";
+        ctx.fillRect(x - w / 2, y - 8, w, 16);
+        ctx.fillStyle = "#ff4fd8";
+        ctx.fillRect(x - w / 2, y - 8, w, 1);
+        ctx.fillRect(x - w / 2, y + 7, w, 1);
+        ctx.fillStyle = "#ffe066";
+        ctx.fillText(sign.text, x, y + 1);
+      }
     }
 
-    // dash afterimages
-    for (const tr of this.trail) {
+    // dash afterimages (in-place compaction avoids per-frame array allocations)
+    let trailWrite = 0;
+    for (let i = 0; i < this.trail.length; i++) {
+      const tr = this.trail[i]!;
       ctx.globalAlpha = (tr.life / 12) * 0.6;
-      drawSprite(ctx, getSkinGhost(skin, tr.pose) ?? A.ghost, tr.x, tr.y, tr.facing, 1, 1, 0);
+      drawSprite(ctx, getSkinGhost(skin, tr.pose) ?? A0.ghost, tr.x, tr.y, tr.facing, 1, 1, 0);
       tr.life -= 1;
+      if (tr.life > 0) this.trail[trailWrite++] = tr;
     }
+    this.trail.length = trailWrite;
     ctx.globalAlpha = 1;
-    this.trail = this.trail.filter((tr) => tr.life > 0);
 
     // squash & stretch easing
     ctx.save();
@@ -1047,7 +1110,7 @@ export class Renderer {
         const sparkY = py + PH - 1 - top * this.sy - 3;
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
-        const sr = p.bombAvailable ? 3 + Math.sin(t / 3) : 1.5;
+        const sr = p.bombAvailable ? 3 + fastSin(t / 3) : 1.5;
         ctx.globalAlpha = p.bombAvailable ? 0.55 : 0.4;
         ctx.fillStyle = p.bombAvailable ? skin.fx.accent : "#777777";
         ctx.beginPath();
@@ -1060,7 +1123,7 @@ export class Renderer {
       }
     } else if (s.deadTimer === 0) {
       const running = p.onGround && Math.abs(p.vx) > 100;
-      const bob = running ? Math.abs(Math.sin(t / 3)) * 1.5 : p.onGround ? Math.sin(t / 20) * 0.5 : 0;
+      const bob = running ? Math.abs(fastSin(t / 3)) * 1.5 : p.onGround ? fastSin(t / 20) * 0.5 : 0;
       const crouchY = p.crouched ? 0.62 : 1;
       // shadow
       ctx.fillStyle = "rgba(0,0,0,0.3)";
@@ -1069,14 +1132,14 @@ export class Renderer {
       ctx.fill();
       // feet
       const footY = py + PH - 2;
-      const step = running ? Math.sin(t / 3) * 3 : 0;
+      const step = running ? fastSin(t / 3) * 3 : 0;
       ctx.fillStyle = "#1d48c4";
       ctx.fillRect(Math.round(px + PW / 2 - 6 + step), Math.round(footY), 5, 2);
       ctx.fillRect(Math.round(px + PW / 2 + 1 - step), Math.round(footY), 5, 2);
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(Math.round(px + PW / 2 - 6 + step), Math.round(footY + 1), 5, 1);
       ctx.fillRect(Math.round(px + PW / 2 + 1 - step), Math.round(footY + 1), 5, 1);
-      drawSprite(ctx, A.dream, px, py - bob, p.facing, this.sx, this.sy * crouchY, this.tilt);
+      drawSprite(ctx, A0.dream, px, py - bob, p.facing, this.sx, this.sy * crouchY, this.tilt);
       // fuse
       const fx = px + PW / 2 - p.facing * 4;
       const fyy = py + PH - 2 - (S - 2) * this.sy * crouchY - bob;
@@ -1084,13 +1147,13 @@ export class Renderer {
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(fx, fyy + 2);
-      ctx.quadraticCurveTo(fx - p.facing * 4, fyy - 3, fx - p.facing * 2 + Math.sin(t / 8), fyy - 6);
+      ctx.quadraticCurveTo(fx - p.facing * 4, fyy - 3, fx - p.facing * 2 + fastSin(t / 8), fyy - 6);
       ctx.stroke();
-      const sparkX = fx - p.facing * 2 + Math.sin(t / 8);
+      const sparkX = fx - p.facing * 2 + fastSin(t / 8);
       const sparkY = fyy - 7;
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
-      const sr = p.bombAvailable ? 4 + Math.sin(t / 2) * 1.5 : 2;
+      const sr = p.bombAvailable ? 4 + fastSin(t / 2) * 1.5 : 2;
       ctx.fillStyle = p.bombAvailable ? "rgba(255,170,60,0.55)" : "rgba(120,120,120,0.4)";
       ctx.beginPath();
       ctx.arc(sparkX, sparkY, sr, 0, Math.PI * 2);
@@ -1125,13 +1188,15 @@ export class Renderer {
       ctx.fillRect(Math.round(px + PW / 2) - 2, Math.round(py + PH + 3), 4, 4);
     }
     if (stats.bossBarrier) {
-      ctx.strokeStyle = rarityColor("legendary"); ctx.globalAlpha = .35 + Math.sin(t / 12) * .12;
+      ctx.strokeStyle = rarityColor("legendary"); ctx.globalAlpha = .35 + fastSin(t / 12) * .12;
       ctx.beginPath(); ctx.arc(px + PW / 2, py + 9, 13, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
     }
     drawPlayerCombat(ctx, s, this.reducedMotion, skin.id);
 
-    // rings
-    for (const r of this.rings) {
+    // rings (in-place compaction)
+    let ringWrite = 0;
+    for (let i = 0; i < this.rings.length; i++) {
+      const r = this.rings[i]!;
       r.r += (r.max - r.r) * 0.18 + 0.5;
       const a = Math.max(0, 1 - r.r / r.max);
       ctx.strokeStyle = r.color;
@@ -1140,55 +1205,63 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
       ctx.stroke();
+      if (r.r < r.max - 1) this.rings[ringWrite++] = r;
     }
+    this.rings.length = ringWrite;
     ctx.globalAlpha = 1;
-    this.rings = this.rings.filter((r) => r.r < r.max - 1);
 
-    // particles
-    ctx.save();
-    for (const pt of this.particles) {
-      pt.x += pt.vx;
-      pt.y += pt.vy;
-      pt.vx *= 0.96;
-      pt.vy += pt.grav;
-      pt.life -= 1;
-      const a = Math.max(0, pt.life / pt.max);
-      ctx.globalCompositeOperation = pt.glow ? "lighter" : "source-over";
-      ctx.globalAlpha = a;
-      ctx.fillStyle = pt.color;
-      const sz = pt.glow ? Math.max(1, Math.round(pt.size * (0.5 + a))) : pt.size;
-      ctx.fillRect(Math.round(pt.x), Math.round(pt.y), sz, sz);
+    // particles (in-place compaction)
+    if (this.particles.length > 0) {
+      ctx.save();
+      let partWrite = 0;
+      for (let i = 0; i < this.particles.length; i++) {
+        const pt = this.particles[i]!;
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.vx *= 0.96;
+        pt.vy += pt.grav;
+        pt.life -= 1;
+        const a = Math.max(0, pt.life / pt.max);
+        ctx.globalCompositeOperation = pt.glow ? "lighter" : "source-over";
+        ctx.globalAlpha = a;
+        ctx.fillStyle = pt.color;
+        const sz = pt.glow ? Math.max(1, Math.round(pt.size * (0.5 + a))) : pt.size;
+        ctx.fillRect(Math.round(pt.x), Math.round(pt.y), sz, sz);
+        if (pt.life > 0) this.particles[partWrite++] = pt;
+      }
+      this.particles.length = partWrite;
+      ctx.restore();
     }
     ctx.restore();
-    this.particles = this.particles.filter((pt) => pt.life > 0);
-    ctx.restore();
 
-    // floating embers (screen space)
+    // floating embers (screen space) - limit count for performance
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    for (const e of this.embers) {
+    ctx.fillStyle = T.ember;
+    const emberCount = Math.min(this.embers.length, MAX_EMBERS);
+    for (let i = 0; i < emberCount; i++) {
+      const e = this.embers[i]!;
       e.y -= e.v;
-      e.x += Math.sin(t / 40 + e.p) * 0.2;
+      e.x += fastSin(t / 40 + e.p) * 0.2;
       if (e.y < -4) {
         e.y = VIEW_H + 4;
         e.x = Math.random() * VIEW_W;
       }
-      ctx.globalAlpha = 0.25 + 0.25 * Math.sin(t / 15 + e.p);
-      ctx.fillStyle = T.ember;
+      ctx.globalAlpha = 0.25 + 0.25 * fastSin(t / 15 + e.p);
       ctx.fillRect(Math.round((e.x - cx * 0.6 + VIEW_W * 8) % VIEW_W), Math.round(e.y), 1, 1);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
 
-    ctx.drawImage(A.vignette, 0, 0, VIEW_W, VIEW_H);
+    ctx.drawImage(A0.vignette, 0, 0, VIEW_W, VIEW_H);
     if (!this.cinematic) drawFinisherMeter(ctx, s, VIEW_W);
     if (s.boss && !this.cinematic) {
       ctx.save(); ctx.translate((VIEW_W - 480) / 2, 0);
       drawBossHud(ctx, s.boss); ctx.restore();
     }
     if (s.dark && !this.cinematic) drawDarkHud(ctx, s.dark, t, VIEW_W);
-    if (this.cinematic && s.dark) drawDarkCinematic(ctx, this.cinematic, s.dark, A.dream, this.reducedMotion, VIEW_W, VIEW_H);
-    if (this.cinematic && s.boss) drawBossCinematic(ctx, this.cinematic, s.boss, this.skin.id, A.dream, this.reducedMotion, VIEW_W, VIEW_H);
+    if (this.cinematic && s.dark) drawDarkCinematic(ctx, this.cinematic, s.dark, A0.dream, this.reducedMotion, VIEW_W, VIEW_H);
+    if (this.cinematic && s.boss) drawBossCinematic(ctx, this.cinematic, s.boss, this.skin.id, A0.dream, this.reducedMotion, VIEW_W, VIEW_H);
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255,240,200,${this.flash})`;
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -1198,21 +1271,58 @@ export class Renderer {
   }
 }
 
-function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number) {
+function rectIntersectsView(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  viewLeft: number,
+  viewTop: number,
+  viewRight: number,
+  viewBottom: number,
+): boolean {
+  return x + w >= viewLeft && x <= viewRight && y + h >= viewTop && y <= viewBottom;
+}
+
+function enemyWarningIntersectsView(
+  e: Enemy,
+  viewLeft: number,
+  viewTop: number,
+  viewRight: number,
+  viewBottom: number,
+): boolean {
+  if (e.state === "windup" || e.state === "punch") {
+    const box = enemyPunchBox(e, e.state === "windup");
+    return !!box && rectIntersectsView(box.x, box.y, box.w, box.h, viewLeft, viewTop, viewRight, viewBottom);
+  }
+  if (e.state === "charge") {
+    const muzzle = enemyMuzzle(e);
+    const startX = muzzle.x / SUB;
+    const startY = muzzle.y / SUB;
+    const targetX = e.aimX / SUB;
+    const targetY = e.aimY / SUB;
+    const left = Math.min(startX, targetX) - 8;
+    const top = Math.min(startY, targetY) - 8;
+    const right = Math.max(startX, targetX) + 8;
+    const bottom = Math.max(startY, targetY) + 8;
+    return rectIntersectsView(left, top, right - left, bottom - top, viewLeft, viewTop, viewRight, viewBottom);
+  }
+  return false;
+}
+
+function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number, bodyVisible = true) {
   if (e.state === "dead" && e.timer <= 0) return;
   const x = Math.round(e.x / SUB + e.w / 2);
   const bottom = Math.round(e.y / SUB + e.h);
   const duration = e.state === "windup" ? ENEMY_COMBAT.guardWindup : e.state === "punch" ? ENEMY_COMBAT.guardActive : e.state === "recover" ? ENEMY_COMBAT.guardRecovery : e.state === "charge" ? ENEMY_COMBAT.droneCharge : e.state === "throw" ? ENEMY_COMBAT.droneRecovery : 0;
   const phase = duration ? Math.min(7, Math.floor(e.timer * 8 / duration)) : Math.floor((t + Math.round(e.minX / SUB)) / 5) % 8;
   const state = e.state === "dead" ? (e.kind === "brute" ? "recover" : "hover") : e.state;
-  const sprite = getEnemyCanvas(e.kind, state, phase);
   ctx.save();
   if ((e.hurt ?? 0) > 0) ctx.globalAlpha = t % 4 < 2 ? .45 : 1;
-  if (e.kind === "brute" && e.state !== "dead") {
+  if (bodyVisible && e.kind === "brute" && e.state !== "dead") {
     ctx.fillStyle = ENEMY_PALETTE.shade; ctx.fillRect(x - 8, bottom - 41, 16, 3);
     ctx.fillStyle = ENEMY_PALETTE.amber; ctx.fillRect(x - 8, bottom - 41, (e.hp ?? 2) * 8, 3);
   }
-  if (e.state === "dead") ctx.globalAlpha = Math.max(0, e.timer / 24);
   if (e.state === "windup") {
     const box = enemyPunchBox(e, true);
     if (box) {
@@ -1255,6 +1365,12 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy, t: number) {
     ctx.fillStyle = locked ? ENEMY_PALETTE.redHi : ENEMY_PALETTE.teal;
     ctx.fillRect(x - 8, bottom - 32, Math.max(1, Math.floor(16 * e.timer / ENEMY_COMBAT.droneCharge)), 2);
   }
+  if (!bodyVisible) {
+    ctx.restore();
+    return;
+  }
+  if (e.state === "dead") ctx.globalAlpha = Math.max(0, e.timer / 24);
+  const sprite = getEnemyCanvas(e.kind, state, phase);
   if (e.kind === "brute") {
     ctx.fillStyle = ENEMY_PALETTE.shadow;
     ctx.beginPath();

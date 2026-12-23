@@ -5,6 +5,7 @@ const ROLES = ['night', 'sky', 'distant', 'wall', 'mortar', 'edge', 'jade', 'lig
 type Palette = Record<typeof ROLES[number], string>;
 let palette: Palette | undefined;
 let architecture: HTMLCanvasElement | undefined;
+let shemaghCanvas: HTMLCanvasElement | undefined;
 function colors(): Palette {
   if (palette) return palette;
   const css = getComputedStyle(document.documentElement);
@@ -22,7 +23,7 @@ function arch(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h:
 function palace() {
   if (architecture) return architecture;
   const c = colors();
-  const canvas = document.createElement('canvas'); canvas.width = 448; canvas.height = 800;
+  const canvas = document.createElement('canvas'); canvas.width = 448; canvas.height = 1100;
   const ctx = canvas.getContext('2d'); if (!ctx) return canvas;
   ctx.fillStyle = c.wall; ctx.fillRect(0, 0, 448, 800);
   // Masonry, alternating joints, chipped edges and decorative friezes.
@@ -85,15 +86,7 @@ function palace() {
   ctx.fillStyle = c.fabric; ctx.fillRect(114, 785, 220, 15);
   ctx.fillStyle = c.trim; ctx.fillRect(114, 786, 220, 1);
   for (let x = 120; x < 330; x += 14) { ctx.fillRect(x, 791, 4, 1); ctx.fillRect(x + 1, 790, 2, 3); }
-  architecture = canvas; return canvas;
-}
-
-export function drawBossScenery(ctx: CanvasRenderingContext2D, arena: BossArena, b: BossState, frame: number, reduced = false) {
-  const c = colors(), t = reduced ? 0 : frame;
-  const width = arena.right - arena.left, scale = width / 448;
-  ctx.save(); ctx.translate(arena.left, arena.floor - 800 * scale); ctx.scale(scale, scale);
-  ctx.drawImage(palace(), 0, 0);
-  // Solid stone foundation: distinct from the other worlds' repeating platform tiles.
+  // Solid stone foundation baked into static palace canvas.
   ctx.fillStyle = c.mortar; ctx.fillRect(0, 800, 448, 300);
   ctx.fillStyle = c.edge; ctx.fillRect(0, 800, 448, 3);
   ctx.fillStyle = c.trim; ctx.globalAlpha = .45; ctx.fillRect(0, 804, 448, 1); ctx.globalAlpha = 1;
@@ -109,16 +102,43 @@ export function drawBossScenery(ctx: CanvasRenderingContext2D, arena: BossArena,
     ctx.beginPath(); ctx.moveTo(x, 823); ctx.lineTo(x + 10, 838); ctx.lineTo(x, 853); ctx.lineTo(x - 10, 838); ctx.closePath(); ctx.stroke();
     ctx.fillStyle = c.jade; ctx.fillRect(x - 1, 836, 2, 4); ctx.globalAlpha = 1;
   }
-  // Billowing fabric made of pixel strips: shemagh weave stays attached to each strip.
-  for (const x of [63, 385]) {
-    ctx.fillStyle = c.trim; ctx.fillRect(x - 21, 536, 42, 3);
+  architecture = canvas; return canvas;
+}
+
+function shemagh(): HTMLCanvasElement {
+  if (shemaghCanvas) return shemaghCanvas;
+  const c = colors();
+  const canvas = document.createElement('canvas'); canvas.width = 36; canvas.height = 98;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
     for (let row = 0; row < 98; row++) {
-      const sway = Math.round(Math.sin(t / 38 + row / 19 + x) * row / 35);
       const taper = row > 84 ? Math.floor((row - 84) / 2) : 0;
       ctx.fillStyle = row % 7 < 2 ? c.fabric : c.mortar;
-      ctx.fillRect(x - 18 + sway + taper, 540 + row, 36 - taper * 2, 1);
-      if (row % 8 < 3) { ctx.fillStyle = c.light; ctx.globalAlpha = .42; for (let k = 0; k < 4; k++) ctx.fillRect(x - 14 + sway + k * 8 + Math.floor(row / 8) % 2 * 2, 540 + row, 3, 1); ctx.globalAlpha = 1; }
-      ctx.fillStyle = c.trim; ctx.fillRect(x - 18 + sway + taper, 540 + row, 1, 1); ctx.fillRect(x + 17 + sway - taper, 540 + row, 1, 1);
+      ctx.fillRect(taper, row, 36 - taper * 2, 1);
+      if (row % 8 < 3) {
+        ctx.fillStyle = c.light; ctx.globalAlpha = .42;
+        for (let k = 0; k < 4; k++) ctx.fillRect(4 + k * 8 + Math.floor(row / 8) % 2 * 2, row, 3, 1);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = c.trim; ctx.fillRect(taper, row, 1, 1); ctx.fillRect(35 - taper, row, 1, 1);
+    }
+  }
+  shemaghCanvas = canvas;
+  return canvas;
+}
+
+export function drawBossScenery(ctx: CanvasRenderingContext2D, arena: BossArena, b: BossState, frame: number, reduced = false) {
+  const c = colors(), t = reduced ? 0 : frame;
+  const width = arena.right - arena.left, scale = width / 448;
+  ctx.save(); ctx.translate(arena.left, arena.floor - 800 * scale); ctx.scale(scale, scale);
+  ctx.drawImage(palace(), 0, 0);
+  // Billowing fabric rendered in 2px slices from pre-baked shemagh weave canvas.
+  const cloth = shemagh();
+  for (const x of [63, 385]) {
+    ctx.fillStyle = c.trim; ctx.fillRect(x - 21, 536, 42, 3);
+    for (let row = 0; row < 98; row += 2) {
+      const sway = Math.round(Math.sin(t / 38 + row / 19 + x) * row / 35);
+      ctx.drawImage(cloth, 0, row, 36, 2, x - 18 + sway, 540 + row, 36, 2);
     }
   }
   // Hanging lanterns and moving light shafts, deliberately faint behind combat.

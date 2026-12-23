@@ -1,4 +1,6 @@
 import { paintKhashmrita, type BossPalette } from "./bossArt";
+import { radialGlowCanvas, rasterizeGrid } from "./canvasCache";
+import { fastCos, fastSin } from "./cosmeticMath";
 import { bossNose, BOSS_RULES, type BossState, type BossArena } from "./boss";
 import { cinematicLine, cinematicLineCount, type BossCinematic } from "./bossCinematic";
 import { getSkinCanvas } from "./skinSprites";
@@ -20,9 +22,7 @@ function sprite(b: BossState, frame: number, tint?: string) {
   let base = sprites.get(key);
   if (!base) {
     const grid = paintKhashmrita(b.phase, phase, colors());
-    base = document.createElement("canvas"); base.width = grid.w; base.height = grid.h;
-    const ctx = base.getContext("2d");
-    if (ctx) for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) { const c = grid.get(x, y); if (c) { ctx.fillStyle = c; ctx.fillRect(x, y, 1, 1); } }
+    base = rasterizeGrid(grid.w, grid.h, (x, y) => grid.get(x, y));
     sprites.set(key, base);
   }
   if (!tint) return base;
@@ -39,19 +39,18 @@ function drawAura(ctx: CanvasRenderingContext2D, b: BossState, frame: number) {
   if (b.phase === "defeated") return;
   const P = colors(); const col = b.hp <= 6 ? P.rage : P.aura;
   const charge = b.phase === "windup" ? 0.3 : b.phase === "rush" ? 0.15 : 0;
-  const pulse = 1 + Math.sin(frame / 9) * 0.07 + charge;
+  const pulse = 1 + fastSin(frame / 9) * 0.07 + charge;
   ctx.save(); ctx.globalCompositeOperation = "lighter";
-  const gr = ctx.createRadialGradient(0, -46, 3, 0, -46, 56 * pulse);
-  gr.addColorStop(0, col); gr.addColorStop(1, "transparent");
-  ctx.globalAlpha = 0.32; ctx.fillStyle = gr;
-  ctx.beginPath(); ctx.ellipse(0, -46, 38 * pulse, 56 * pulse, 0, 0, Math.PI * 2); ctx.fill();
+  const auraGlow = radialGlowCanvas([[0, col], [1, "rgba(0,0,0,0)"]], 112);
+  ctx.globalAlpha = 0.32;
+  ctx.drawImage(auraGlow, -38 * pulse, -46 - 56 * pulse, 76 * pulse, 112 * pulse);
   // Rising flame tongues around the silhouette
   ctx.fillStyle = col;
   const count = b.hp <= 6 ? 22 : 14;
   for (let i = 0; i < count; i++) {
     const speed = 0.8 + rnd(i) * 0.9;
     const t = ((frame * speed + i * 37) % 70) / 70;
-    const x = Math.sin(i * 2.3 + frame / 18) * (26 - t * 10) * pulse;
+    const x = fastSin(i * 2.3 + frame / 18) * (26 - t * 10) * pulse;
     const y = -4 - t * 96 * pulse;
     const s = (1 - t) * 3 + 1;
     ctx.globalAlpha = (1 - t) * 0.75;
@@ -61,8 +60,8 @@ function drawAura(ctx: CanvasRenderingContext2D, b: BossState, frame: number) {
   ctx.fillStyle = P.gold;
   for (let i = 0; i < 3; i++) {
     const a = frame / 22 + i * 2.094;
-    ctx.globalAlpha = 0.5 + Math.sin(a) * 0.4;
-    ctx.fillRect(Math.round(Math.cos(a) * 22), Math.round(-80 + Math.sin(a) * 5), 2, 2);
+    ctx.globalAlpha = 0.5 + fastSin(a) * 0.4;
+    ctx.fillRect(Math.round(fastCos(a) * 22), Math.round(-80 + fastSin(a) * 5), 2, 2);
   }
   ctx.restore();
 }
@@ -74,15 +73,15 @@ function drawCharacter(ctx: CanvasRenderingContext2D, b: BossState, frame: numbe
   const shadowScale = Math.max(0.35, 1 - height / 120);
   ctx.save(); ctx.fillStyle = P.ink; ctx.globalAlpha = 0.45 * shadowScale;
   ctx.beginPath(); ctx.ellipse(bx, (floor ?? by) + 1, 26 * scale * shadowScale, 3 * scale, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-  const shake = b.phase === "windup" ? Math.round(Math.sin(frame * 2.7) * (b.hp <= 6 ? 1.5 : 1)) : 0;
+  const shake = b.phase === "windup" ? Math.round(fastSin(frame * 2.7) * (b.hp <= 6 ? 1.5 : 1)) : 0;
   ctx.save(); ctx.translate(bx + shake, by);
   ctx.scale(scale, scale);
   drawAura(ctx, b, frame);
   ctx.scale(b.facing, 1);
   // Squash & stretch
   if (b.phase === "slam") ctx.scale(1 + b.timer / 60, 1 - b.timer / 80);
-  if (b.phase === "leap") { ctx.rotate(Math.sin(frame / 7) * 0.12); ctx.scale(0.94, 1.06); }
-  if (b.phase === "windup") { const s = 1 + Math.sin(frame / 3) * 0.02; ctx.scale(s, 2 - s); }
+  if (b.phase === "leap") { ctx.rotate(fastSin(frame / 7) * 0.12); ctx.scale(0.94, 1.06); }
+  if (b.phase === "windup") { const s = 1 + fastSin(frame / 3) * 0.02; ctx.scale(s, 2 - s); }
   // Golden afterimages while rushing or leaping
   if (b.phase === "rush" || b.phase === "leap") {
     const ghost = sprite(b, frame, b.hp <= 6 ? P.rage : P.aura);
@@ -104,30 +103,30 @@ function drawFx(ctx: CanvasRenderingContext2D, arena: BossArena, b: BossState, f
     for (let i = 0; i < 12; i++) {
       const t = ((frame * 1.5 + i * 11) % 30) / 30;
       const a = i * 0.52 + frame / 30; const r = (1 - t) * 46;
-      ctx.globalAlpha = t; ctx.fillRect(Math.round(nose.x + Math.cos(a) * r), Math.round(nose.y + Math.sin(a) * r), 2, 2);
+      ctx.globalAlpha = t; ctx.fillRect(Math.round(nose.x + fastCos(a) * r), Math.round(nose.y + fastSin(a) * r), 2, 2);
     }
     ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.globalAlpha = 0.8;
     ctx.beginPath(); ctx.arc(nose.x, nose.y, 4 + (b.timer % 14) * 2.2, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = 0.6 + Math.sin(frame) * 0.3; ctx.beginPath(); ctx.arc(nose.x, nose.y, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.6 + fastSin(frame) * 0.3; ctx.beginPath(); ctx.arc(nose.x, nose.y, 3, 0, Math.PI * 2); ctx.fill();
   }
   if (b.phase === "rush") {
     // Speed streaks and kicked dust
     ctx.strokeStyle = P.gold; ctx.lineWidth = 2;
     for (let i = 0; i < 6; i++) {
-      const yy = y + 4 + i * 10 + Math.sin(frame + i) * 2; const len = 30 + rnd(i + frame) * 40;
+      const yy = y + 4 + i * 10 + fastSin(frame + i) * 2; const len = 30 + rnd(i + frame) * 40;
       ctx.globalAlpha = 0.5; ctx.beginPath(); ctx.moveTo(x - f * 22, yy); ctx.lineTo(x - f * (22 + len), yy); ctx.stroke();
     }
     ctx.globalCompositeOperation = "source-over"; ctx.fillStyle = P.clothShade;
     for (let i = 0; i < 6; i++) { const t = ((frame + i * 5) % 18) / 18; ctx.globalAlpha = (1 - t) * 0.6; ctx.beginPath(); ctx.arc(x - f * (10 + t * 34), arena.floor - 3 - t * 9, 2 + t * 5, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalCompositeOperation = "lighter";
     // Glowing nose spearhead
-    ctx.fillStyle = P.aura; ctx.globalAlpha = 0.5 + Math.sin(frame / 2) * 0.2;
+    ctx.fillStyle = P.aura; ctx.globalAlpha = 0.5 + fastSin(frame / 2) * 0.2;
     ctx.beginPath(); ctx.moveTo(nose.x + f * 14, nose.y); ctx.lineTo(nose.x - f * 6, nose.y - 8); ctx.lineTo(nose.x - f * 6, nose.y + 8); ctx.fill();
   }
   if (b.phase === "leap") {
     ctx.strokeStyle = P.aura; ctx.lineWidth = 1;
     for (let i = 0; i < 3; i++) { const t = ((frame + i * 6) % 18) / 18; ctx.globalAlpha = 1 - t; ctx.beginPath(); ctx.ellipse(x, y + 64 + t * 14, 10 + t * 18, 3 + t * 3, 0, 0, Math.PI * 2); ctx.stroke(); }
-    ctx.strokeStyle = P.redLight; ctx.globalAlpha = 0.5 + Math.sin(frame / 3) * 0.3;
+    ctx.strokeStyle = P.redLight; ctx.globalAlpha = 0.5 + fastSin(frame / 3) * 0.3;
     ctx.beginPath(); ctx.ellipse(b.targetX / 256, arena.floor - 1, 22, 4, 0, 0, Math.PI * 2); ctx.stroke();
   }
   if (b.phase === "slam") {
@@ -156,11 +155,11 @@ function drawFx(ctx: CanvasRenderingContext2D, arena: BossArena, b: BossState, f
   if (b.hitFlash > 0) {
     // Impact star burst
     const t = (18 - b.hitFlash) / 18; ctx.strokeStyle = P.cloth; ctx.lineWidth = 2; ctx.globalAlpha = 1 - t;
-    for (let i = 0; i < 8; i++) { const a = i * 0.785 + 0.3; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * (6 + t * 20), y + 30 + Math.sin(a) * (6 + t * 20)); ctx.lineTo(x + Math.cos(a) * (12 + t * 34), y + 30 + Math.sin(a) * (12 + t * 34)); ctx.stroke(); }
+    for (let i = 0; i < 8; i++) { const a = i * 0.785 + 0.3; ctx.beginPath(); ctx.moveTo(x + fastCos(a) * (6 + t * 20), y + 30 + fastSin(a) * (6 + t * 20)); ctx.lineTo(x + fastCos(a) * (12 + t * 34), y + 30 + fastSin(a) * (12 + t * 34)); ctx.stroke(); }
   }
   if (b.phase === "defeated") {
     ctx.fillStyle = P.gold;
-    for (let i = 0; i < 3; i++) { const a = frame / 12 + i * 2.094; const sx = x + Math.cos(a) * 14, sy = y + 10 + Math.sin(a) * 4; ctx.globalAlpha = 0.9; ctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 3, 2, 6); ctx.fillRect(Math.round(sx) - 3, Math.round(sy) - 1, 6, 2); }
+    for (let i = 0; i < 3; i++) { const a = frame / 12 + i * 2.094; const sx = x + fastCos(a) * 14, sy = y + 10 + fastSin(a) * 4; ctx.globalAlpha = 0.9; ctx.fillRect(Math.round(sx) - 1, Math.round(sy) - 3, 2, 6); ctx.fillRect(Math.round(sx) - 3, Math.round(sy) - 1, 6, 2); }
   }
   ctx.restore();
 }
@@ -188,19 +187,19 @@ export function drawBossArena(ctx: CanvasRenderingContext2D, arena: BossArena, b
     ctx.save(); ctx.globalCompositeOperation = "lighter";
     if (shot.kind === "wave") {
       // Golden crescent shock wave with trailing embers
-      const g = ctx.createRadialGradient(x, y, 1, x, y, 16); g.addColorStop(0, P.aura); g.addColorStop(1, "transparent");
-      ctx.fillStyle = g; ctx.globalAlpha = 0.7; ctx.fillRect(x - 16, y - 16, 32, 32);
+      const waveGlow = radialGlowCanvas([[0, P.aura], [1, "rgba(0,0,0,0)"]], 32);
+      ctx.globalAlpha = 0.7; ctx.drawImage(waveGlow, x - 16, y - 16, 32, 32);
       ctx.globalAlpha = 1; ctx.fillStyle = P.gold;
-      const h = 9 + Math.sin(frame / 2) * 2;
+      const h = 9 + fastSin(frame / 2) * 2;
       ctx.beginPath(); ctx.moveTo(x + dir * 6, y + 5); ctx.quadraticCurveTo(x + dir * 2, y - h * 1.6, x - dir * 6, y + 5); ctx.quadraticCurveTo(x, y - h * 0.4, x + dir * 6, y + 5); ctx.fill();
       for (let i = 1; i <= 4; i++) { ctx.globalAlpha = 0.5 / i; ctx.fillRect(x - dir * i * 7, y + 2 - ((frame + i) % 3) * 2, 2, 2); }
     } else {
       // Spinning glow orb with a comet tail
       for (let i = 1; i <= 5; i++) { ctx.globalAlpha = 0.35 / i; ctx.fillStyle = P.glow; ctx.beginPath(); ctx.arc(x - shot.vx / 256 * i * 1.6, y - shot.vy / 256 * i * 1.6, 5 - i * 0.6, 0, Math.PI * 2); ctx.fill(); }
-      const g = ctx.createRadialGradient(x, y, 0, x, y, 9); g.addColorStop(0, P.cloth); g.addColorStop(0.4, P.glow); g.addColorStop(1, "transparent");
-      ctx.globalAlpha = 1; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill();
+      const orbGlow = radialGlowCanvas([[0, P.cloth], [0.4, P.glow], [1, "rgba(0,0,0,0)"]], 20);
+      ctx.globalAlpha = 1; ctx.drawImage(orbGlow, x - 9, y - 9, 18, 18);
       ctx.strokeStyle = P.cloth; ctx.lineWidth = 1; const a = frame / 4;
-      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); ctx.lineTo(x - Math.cos(a) * 6, y - Math.sin(a) * 6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + fastCos(a) * 6, y + fastSin(a) * 6); ctx.lineTo(x - fastCos(a) * 6, y - fastSin(a) * 6); ctx.stroke();
     }
     ctx.restore();
   }
@@ -237,7 +236,7 @@ export function drawBossCinematic(ctx: CanvasRenderingContext2D, scene: BossCine
   ctx.strokeStyle = P.gold; ctx.lineWidth = 1; ctx.strokeRect(20, 43, 440, 138);
   // Animated character close-up: lunge entrance, bobbing angry nose, embarrassed defeat.
   const entrance = scene.kind === "defeat" ? 1 : Math.min(1, scene.elapsed / 1300);
-  const motion = reduced ? 0 : Math.sin(time * 3) * 2;
+  const motion = reduced ? 0 : fastSin(time * 3) * 2;
   const cinematicBoss = { ...b, phase: scene.kind === "defeat" ? "defeated" as const : "recover" as const, x: (342 + (1 - entrance) * 180) * 256, y: (91 + motion) * 256, facing: -1, hitFlash: 0 };
   drawCharacter(ctx, cinematicBoss, Math.floor(time * 60), 1.55);
   const player = getSkinCanvas(skinById(skinId), { st: scene.kind === "intro" && scene.lineIndex < 2 ? "idle" : "brake", ph: Math.floor(time * 6) % 8 }) ?? original;

@@ -48,8 +48,12 @@ export class RunVideoRecorder {
       if (event.data.size > 0) this.chunks.push(event.data);
     };
     this.active = true;
-    const draw = () => {
+    let lastDraw = 0;
+    const draw = (now: number) => {
       if (!this.active) return;
+      this.raf = requestAnimationFrame(draw);
+      if (now - lastDraw < 32) return;
+      lastDraw = now;
       const scale = Math.min(output.width / this.source.width, output.height / this.source.height);
       const width = this.source.width * scale;
       const height = this.source.height * scale;
@@ -74,9 +78,8 @@ export class RunVideoRecorder {
       ctx.fillStyle = "#f7f2ff";
       ctx.font = "bold 20px Cairo, sans-serif";
       ctx.fillText(current.level, output.width / 2, output.height - 27);
-      this.raf = requestAnimationFrame(draw);
     };
-    draw();
+    this.raf = requestAnimationFrame(draw);
     this.recorder.start(1000);
   }
 

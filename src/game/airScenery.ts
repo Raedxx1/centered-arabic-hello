@@ -3,6 +3,7 @@
 // Phase 2: dark wartime sky, burning/exploding skyline, rising smoke & embers.
 // Phase 3: apocalyptic storm sky, collapsed ruins, heavy smoke, ash & lightning.
 import type { AirBossPhase } from "./airBoss";
+import { verticalGradientCanvas } from "./canvasCache";
 import {
   drawLibertyLandmark,
   drawPixelCloud,
@@ -37,23 +38,21 @@ export function drawAirScenery(
   // flashes, explosions and dodge streaks remain disabled below.
   const animFrame = reducedMotion ? frame * 0.2 : frame;
 
-  // 1. Sky gradient by phase
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  if (stage === 3) {
-    grad.addColorStop(0, "#090a16");
-    grad.addColorStop(0.55, "#1f192b");
-    grad.addColorStop(1, "#521c22");
-  } else if (stage === 2) {
-    grad.addColorStop(0, "#14162e");
-    grad.addColorStop(0.55, "#4d1e32");
-    grad.addColorStop(1, "#a83824");
+  // 1. Sky gradient by phase (cached vertical strip when Canvas drawImage is available)
+  const stops: readonly (readonly [number, string])[] =
+    stage === 3
+      ? [[0, "#090a16"], [0.55, "#1f192b"], [1, "#521c22"]]
+      : stage === 2
+        ? [[0, "#14162e"], [0.55, "#4d1e32"], [1, "#a83824"]]
+        : [[0, "#0582e6"], [0.65, "#1296f2"], [1, "#3eb6ff"]];
+  if (typeof ctx.drawImage === "function" && typeof document !== "undefined") {
+    ctx.drawImage(verticalGradientCanvas(stops, Math.max(1, Math.round(h))), 0, 0, w, h);
   } else {
-    grad.addColorStop(0, "#0582e6");
-    grad.addColorStop(0.65, "#1296f2");
-    grad.addColorStop(1, "#3eb6ff");
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    for (const [offset, color] of stops) grad.addColorStop(offset, color);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
   }
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
 
   // Soft lightning flash in phase 3 (<= 3 Hz, respects reducedMotion)
   if (stage === 3 && !reducedMotion && frame % 180 >= 174 && frame % 180 <= 176) {

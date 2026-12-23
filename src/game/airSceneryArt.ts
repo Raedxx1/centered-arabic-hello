@@ -1,5 +1,7 @@
 // Procedural pixel-art scenery helpers for Solatri's 3-phase coastal skyline.
 // Purely cosmetic renderer-only helpers; no simulation state is touched.
+import { cacheSetBounded } from "./canvasCache";
+import { fastCos, fastSin } from "./cosmeticMath";
 
 export type SceneryStage = 1 | 2 | 3;
 
@@ -41,6 +43,7 @@ export const MAIN_TOWERS: readonly SkylineTower[] = [
 ];
 
 const RAINBOW_BANDS = ["#c75c82", "#d9c25b", "#59b86b", "#4588e6", "#5e50b8", "#7a44a8"];
+const rainbowCache = new Map<string, HTMLCanvasElement>();
 
 export function drawRainbow(
   ctx: CanvasRenderingContext2D,
@@ -50,6 +53,38 @@ export function drawRainbow(
   alpha: number,
 ): void {
   if (alpha <= 0) return;
+  if (typeof document !== "undefined" && typeof ctx.drawImage === "function") {
+    const rInt = Math.max(10, Math.round(outerR));
+    const key = `${rInt}`;
+    let img = rainbowCache.get(key);
+    if (!img) {
+      const pad = 6;
+      const w = (rInt + pad) * 2;
+      const h = rInt + pad;
+      img = document.createElement("canvas");
+      img.width = w;
+      img.height = h;
+      const g = img.getContext("2d");
+      if (g) {
+        const bandW = 9;
+        for (let i = 0; i < RAINBOW_BANDS.length; i++) {
+          const r = rInt - i * bandW;
+          if (r <= 4) break;
+          g.strokeStyle = RAINBOW_BANDS[i] ?? "#4588e6";
+          g.lineWidth = bandW;
+          g.beginPath();
+          g.arc(w / 2, h, r, Math.PI, 0);
+          g.stroke();
+        }
+      }
+      cacheSetBounded(rainbowCache, key, img, 16);
+    }
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(img, Math.round(cx - img.width / 2), Math.round(cy - img.height));
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.globalAlpha = alpha;
   const bandW = 9;
@@ -65,6 +100,8 @@ export function drawRainbow(
   ctx.restore();
 }
 
+const cloudCache = new Map<string, HTMLCanvasElement>();
+
 export function drawPixelCloud(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -72,10 +109,38 @@ export function drawPixelCloud(
   scale: number,
   stage: SceneryStage,
 ): void {
+  const s = Math.max(1, Math.round(scale));
+  if (typeof document !== "undefined" && typeof ctx.drawImage === "function") {
+    const key = `${stage}:${s}`;
+    let img = cloudCache.get(key);
+    if (!img) {
+      const hi = stage === 1 ? "#f4faff" : stage === 2 ? "#4a3242" : "#242230";
+      const mid = stage === 1 ? "#cce6fb" : stage === 2 ? "#322030" : "#181722";
+      const lo = stage === 1 ? "#94c4ee" : stage === 2 ? "#211520" : "#100f18";
+      img = document.createElement("canvas");
+      img.width = 38 * s;
+      img.height = 19 * s;
+      const g = img.getContext("2d");
+      if (g) {
+        const ox = 18 * s;
+        const oy = 9 * s;
+        g.fillStyle = lo;
+        g.fillRect(ox - 18 * s, oy + 2 * s, 38 * s, 8 * s);
+        g.fillStyle = mid;
+        g.fillRect(ox - 16 * s, oy - 2 * s, 34 * s, 9 * s);
+        g.fillRect(ox - 10 * s, oy - 7 * s, 22 * s, 7 * s);
+        g.fillStyle = hi;
+        g.fillRect(ox - 12 * s, oy - 4 * s, 26 * s, 5 * s);
+        g.fillRect(ox - 6 * s, oy - 9 * s, 14 * s, 6 * s);
+      }
+      cacheSetBounded(cloudCache, key, img, 9);
+    }
+    ctx.drawImage(img, x - 18 * s, y - 9 * s);
+    return;
+  }
   const hi = stage === 1 ? "#f4faff" : stage === 2 ? "#4a3242" : "#242230";
   const mid = stage === 1 ? "#cce6fb" : stage === 2 ? "#322030" : "#181722";
   const lo = stage === 1 ? "#94c4ee" : stage === 2 ? "#211520" : "#100f18";
-  const s = Math.max(1, Math.round(scale));
   const rx = x;
   const ry = y;
   ctx.fillStyle = lo;
@@ -86,6 +151,89 @@ export function drawPixelCloud(
   ctx.fillStyle = hi;
   ctx.fillRect(rx - 12 * s, ry - 4 * s, 26 * s, 5 * s);
   ctx.fillRect(rx - 6 * s, ry - 9 * s, 14 * s, 6 * s);
+}
+
+const towerCache = new Map<string, HTMLCanvasElement>();
+const TOWER_PAD_TOP = 32;
+
+function getStaticTower(t: SkylineTower, stage: SceneryStage, waterY: number): HTMLCanvasElement {
+  const ruinCut = stage === 3 ? Math.floor(t.h * (0.28 + ((t.x % 5) * 0.08))) : 0;
+  const h = Math.max(24, t.h - ruinCut);
+  const key = `${t.x}:${t.w}:${h}:${t.roof}:${t.shade}:${stage}:${waterY}`;
+  const hit = towerCache.get(key);
+  if (hit) return hit;
+
+  const w = t.w;
+  const top = TOWER_PAD_TOP;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h + TOWER_PAD_TOP;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    const body =
+      stage === 1
+        ? t.shade === 0 ? "#68707a" : t.shade === 1 ? "#4b525c" : "#2b323d"
+        : stage === 2
+          ? t.shade === 0 ? "#382a34" : t.shade === 1 ? "#291e28" : "#1b141e"
+          : t.shade === 0 ? "#1f1d28" : "#15141d";
+    const edge = stage === 1 ? "#8a94a0" : stage === 2 ? "#593438" : "#2e242c";
+    const dark = stage === 1 ? "#202630" : "#0e0c14";
+
+    ctx.fillStyle = body;
+    if (stage < 3) {
+      if (t.roof === "dome") {
+        ctx.fillRect(5, top - 6, w - 10, 6);
+        ctx.fillRect(10, top - 10, w - 20, 4);
+      } else if (t.roof === "step") {
+        ctx.fillRect(4, top - 8, w - 8, 8);
+        ctx.fillRect(10, top - 14, w - 20, 6);
+      } else if (t.roof === "spire") {
+        ctx.fillRect(6, top - 6, w - 12, 6);
+        ctx.fillRect(11, top - 13, w - 22, 7);
+        ctx.fillStyle = edge;
+        ctx.fillRect(Math.floor(w / 2) - 1, top - 30, 2, 18);
+      } else if (t.roof === "slant") {
+        for (let i = 0; i < 6; i++) {
+          ctx.fillRect(i * 2, top - (6 - i), Math.max(4, w - i * 3), 2);
+        }
+      }
+    } else {
+      ctx.fillRect(0, top - 5, Math.floor(w * 0.35), 5);
+      ctx.fillRect(Math.floor(w * 0.62), top - 8, Math.floor(w * 0.32), 8);
+      ctx.fillStyle = edge;
+      ctx.fillRect(Math.floor(w * 0.42), top - 10, 2, 10);
+      ctx.fillRect(Math.floor(w * 0.54), top - 6, 2, 6);
+    }
+
+    ctx.fillStyle = body;
+    ctx.fillRect(0, top, w, h);
+    ctx.fillStyle = edge;
+    ctx.fillRect(1, top, 2, h);
+    ctx.fillStyle = dark;
+    ctx.fillRect(0, top, 1, h);
+    ctx.fillRect(w - 1, top, 1, h);
+
+    if (t.shade < 2) {
+      const winColor = stage === 1 ? "#37414d" : stage === 2 ? "#ff7b3b" : "#3a2328";
+      const litChance = stage === 1 ? 0 : stage === 2 ? 3 : 7;
+      const worldTop = waterY - h;
+      for (let wy = worldTop + 6; wy < waterY - 8; wy += 7) {
+        const localY = top + (wy - worldTop);
+        for (let localX = 5; localX < w - 6; localX += 6) {
+          const seedX = t.x + localX;
+          if (stage === 1) {
+            ctx.fillStyle = ((seedX + wy) % 5 === 0) ? "#99b3c9" : winColor;
+            ctx.fillRect(localX, localY, 3, 4);
+          } else if (((seedX * 3 + wy) % (litChance + 2)) === 0) {
+            ctx.fillStyle = winColor;
+            ctx.fillRect(localX, localY, 3, 4);
+          }
+        }
+      }
+    }
+  }
+  cacheSetBounded(towerCache, key, c, 128);
+  return c;
 }
 
 export function drawTower(
@@ -103,67 +251,66 @@ export function drawTower(
   const top = waterY - h;
   const w = t.w;
 
-  const body =
-    stage === 1
-      ? t.shade === 0 ? "#68707a" : t.shade === 1 ? "#4b525c" : "#2b323d"
-      : stage === 2
-        ? t.shade === 0 ? "#382a34" : t.shade === 1 ? "#291e28" : "#1b141e"
-        : t.shade === 0 ? "#1f1d28" : "#15141d";
-  const edge = stage === 1 ? "#8a94a0" : stage === 2 ? "#593438" : "#2e242c";
-  const dark = stage === 1 ? "#202630" : "#0e0c14";
-
-  // Roof silhouette (intact in stage 1/2, jagged ruin top in stage 3)
-  ctx.fillStyle = body;
-  if (stage < 3) {
-    if (t.roof === "dome") {
-      ctx.fillRect(bx + 5, top - 6, w - 10, 6);
-      ctx.fillRect(bx + 10, top - 10, w - 20, 4);
-    } else if (t.roof === "step") {
-      ctx.fillRect(bx + 4, top - 8, w - 8, 8);
-      ctx.fillRect(bx + 10, top - 14, w - 20, 6);
-    } else if (t.roof === "spire") {
-      ctx.fillRect(bx + 6, top - 6, w - 12, 6);
-      ctx.fillRect(bx + 11, top - 13, w - 22, 7);
-      ctx.fillStyle = edge;
-      ctx.fillRect(bx + Math.floor(w / 2) - 1, top - 30, 2, 18);
-    } else if (t.roof === "slant") {
-      for (let i = 0; i < 6; i++) {
-        ctx.fillRect(bx + i * 2, top - (6 - i), Math.max(4, w - i * 3), 2);
-      }
-    }
+  if (typeof document !== "undefined" && typeof ctx.drawImage === "function") {
+    ctx.drawImage(getStaticTower(t, stage, waterY), bx, top - TOWER_PAD_TOP);
   } else {
-    // Jagged broken crown + exposed steel rebar
-    ctx.fillRect(bx, top - 5, Math.floor(w * 0.35), 5);
-    ctx.fillRect(bx + Math.floor(w * 0.62), top - 8, Math.floor(w * 0.32), 8);
+    const body =
+      stage === 1
+        ? t.shade === 0 ? "#68707a" : t.shade === 1 ? "#4b525c" : "#2b323d"
+        : stage === 2
+          ? t.shade === 0 ? "#382a34" : t.shade === 1 ? "#291e28" : "#1b141e"
+          : t.shade === 0 ? "#1f1d28" : "#15141d";
+    const edge = stage === 1 ? "#8a94a0" : stage === 2 ? "#593438" : "#2e242c";
+    const dark = stage === 1 ? "#202630" : "#0e0c14";
+
+    ctx.fillStyle = body;
+    if (stage < 3) {
+      if (t.roof === "dome") {
+        ctx.fillRect(bx + 5, top - 6, w - 10, 6);
+        ctx.fillRect(bx + 10, top - 10, w - 20, 4);
+      } else if (t.roof === "step") {
+        ctx.fillRect(bx + 4, top - 8, w - 8, 8);
+        ctx.fillRect(bx + 10, top - 14, w - 20, 6);
+      } else if (t.roof === "spire") {
+        ctx.fillRect(bx + 6, top - 6, w - 12, 6);
+        ctx.fillRect(bx + 11, top - 13, w - 22, 7);
+        ctx.fillStyle = edge;
+        ctx.fillRect(bx + Math.floor(w / 2) - 1, top - 30, 2, 18);
+      } else if (t.roof === "slant") {
+        for (let i = 0; i < 6; i++) {
+          ctx.fillRect(bx + i * 2, top - (6 - i), Math.max(4, w - i * 3), 2);
+        }
+      }
+    } else {
+      ctx.fillRect(bx, top - 5, Math.floor(w * 0.35), 5);
+      ctx.fillRect(bx + Math.floor(w * 0.62), top - 8, Math.floor(w * 0.32), 8);
+      ctx.fillStyle = edge;
+      ctx.fillRect(bx + Math.floor(w * 0.42), top - 10, 2, 10);
+      ctx.fillRect(bx + Math.floor(w * 0.54), top - 6, 2, 6);
+    }
+
+    ctx.fillStyle = body;
+    ctx.fillRect(bx, top, w, h);
     ctx.fillStyle = edge;
-    ctx.fillRect(bx + Math.floor(w * 0.42), top - 10, 2, 10);
-    ctx.fillRect(bx + Math.floor(w * 0.54), top - 6, 2, 6);
-  }
+    ctx.fillRect(bx + 1, top, 2, h);
+    ctx.fillStyle = dark;
+    ctx.fillRect(bx, top, 1, h);
+    ctx.fillRect(bx + w - 1, top, 1, h);
 
-  // Main tower body + border
-  ctx.fillStyle = body;
-  ctx.fillRect(bx, top, w, h);
-  ctx.fillStyle = edge;
-  ctx.fillRect(bx + 1, top, 2, h);
-  ctx.fillStyle = dark;
-  ctx.fillRect(bx, top, 1, h);
-  ctx.fillRect(bx + w - 1, top, 1, h);
-
-  // Vertical mullions / pixel windows
-  if (t.shade < 2) {
-    const winColor = stage === 1 ? "#37414d" : stage === 2 ? "#ff7b3b" : "#3a2328";
-    const litChance = stage === 1 ? 0 : stage === 2 ? 3 : 7;
-    for (let wy = top + 6; wy < waterY - 8; wy += 7) {
-      // Window patterns stay attached to the building, not screen coordinates.
-      for (let localX = 5; localX < w - 6; localX += 6) {
-        const wx = bx + localX;
-        const seedX = t.x + localX;
-        if (stage === 1) {
-          ctx.fillStyle = ((seedX + wy) % 5 === 0) ? "#99b3c9" : winColor;
-          ctx.fillRect(wx, wy, 3, 4);
-        } else if (((seedX * 3 + wy) % (litChance + 2)) === 0) {
-          ctx.fillStyle = winColor;
-          ctx.fillRect(wx, wy, 3, 4);
+    if (t.shade < 2) {
+      const winColor = stage === 1 ? "#37414d" : stage === 2 ? "#ff7b3b" : "#3a2328";
+      const litChance = stage === 1 ? 0 : stage === 2 ? 3 : 7;
+      for (let wy = top + 6; wy < waterY - 8; wy += 7) {
+        for (let localX = 5; localX < w - 6; localX += 6) {
+          const wx = bx + localX;
+          const seedX = t.x + localX;
+          if (stage === 1) {
+            ctx.fillStyle = ((seedX + wy) % 5 === 0) ? "#99b3c9" : winColor;
+            ctx.fillRect(wx, wy, 3, 4);
+          } else if (((seedX * 3 + wy) % (litChance + 2)) === 0) {
+            ctx.fillStyle = winColor;
+            ctx.fillRect(wx, wy, 3, 4);
+          }
         }
       }
     }
@@ -185,7 +332,7 @@ export function drawTower(
     const puffs = stage === 3 ? 7 : 5;
     for (let i = 0; i < puffs; i++) {
       const age = ((f * 0.55 + i * 13 + t.fireSlot * 9) % 72);
-      const sx = Math.round(fx - age * 0.42 + Math.sin(age * 0.1 + t.fireSlot) * 3);
+      const sx = Math.round(fx - age * 0.42 + fastSin(age * 0.1 + t.fireSlot) * 3);
       const sy = Math.round(fy - 5 - age * 0.95);
       const sz = 5 + Math.floor(age * 0.17);
       ctx.fillStyle = stage === 3 ? "rgba(16, 14, 22, 0.78)" : "rgba(34, 24, 30, 0.66)";
@@ -230,7 +377,7 @@ export function drawTower(
           const ang = (sp * Math.PI * 2) / 6 + t.fireSlot;
           const dist = r + 3 + (sp % 2) * 4;
           ctx.fillStyle = sp % 2 === 0 ? "#ffd166" : "#ff5c38";
-          ctx.fillRect(Math.round(fx + Math.cos(ang) * dist), Math.round(fy - 5 + Math.sin(ang) * dist), 2, 2);
+          ctx.fillRect(Math.round(fx + fastCos(ang) * dist), Math.round(fy - 5 + fastSin(ang) * dist), 2, 2);
         }
       }
     }
@@ -344,8 +491,8 @@ export function drawUsFlag(
   for (let i = 0; i < segs; i++) {
     // Keep the hoist anchored; wind waves grow toward the free end of the cloth.
     const reach = i / (segs - 1);
-    const wave = reach * (Math.sin(t - i * 0.45) * (stage === 1 ? 3.5 : 4.5)
-      + Math.sin(t * 1.7 - i * 0.7) * 0.65);
+    const wave = reach * (fastSin(t - i * 0.45) * (stage === 1 ? 3.5 : 4.5)
+      + fastSin(t * 1.7 - i * 0.7) * 0.65);
     const sx = poleX + 4 + i * 3;
     const sy = poleTop + 4 + wave;
     const stripes = stage === 3 ? Math.max(5, 11 - Math.floor(i / 2)) : 11;

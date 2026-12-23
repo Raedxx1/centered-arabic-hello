@@ -6,6 +6,8 @@ import { cinematicCard, cinematicFalling, cinematicLine, cinematicRevealed, FALL
 import { BASE_SKINS as SKINS } from "./skins";
 import { getSkinCanvas } from "./skinSprites";
 import { batSprite, blackSunSprite, blit, cageSprite, dashFlameSprite, drawChainAttack, drawEchoClone, drawEchoDispel, drawGroundRune, drawShadowSlash, drawWindCloth, featherSprite, flameWaveSprite, geyserSprite, meteorBlastSprite, meteorSprite, mirrorShieldSprite, ravenSprite, spiritSprite, summonRuneSprite, sunCrystalSprite, thornPillarSprite, voidBeamSprite, type AttackInk } from "./darkMinions";
+import { rasterizePixels, verticalGradientCanvas } from "./canvasCache";
+import { fastCos, fastSin } from "./cosmeticMath";
 
 const ROLES = ["ink", "cloak", "cloakShade", "trim", "trimLight", "void", "eye", "pale", "deadly", "core", "shoot", "sky", "skyLow", "stone", "stoneLight", "stoneShade", "candle", "banner", "moon", "glass", "spike", "dungeon", "dungeonLow", "brick", "brickLight", "brickShade", "torch", "metal", "metalShade", "flame", "water", "clone", "abyss", "abyssLow", "crack", "basalt", "basaltLight", "basaltShade", "lava", "lavaLight", "body", "bodyShade", "sun", "crystal", "dawn", "dawnLight", "grass", "grassShade"] as const;
 type Role = typeof ROLES[number];
@@ -23,24 +25,14 @@ function veiledSprite(pose: VeiledPose, frame: number, tint?: string, tatter = 0
   const f = Math.floor(frame / 5) % 6; const key = `${pose}:${f}:${tint ?? ""}:${tatter}`;
   const hit = sprites.get(key); if (hit) return hit;
   const grid = paintVeiled(pose, f, colors() as unknown as DarkPalette, tatter);
-  const c = document.createElement("canvas"); c.width = grid.w; c.height = grid.h;
-  const ctx = c.getContext("2d");
-  if (ctx) for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) {
-    const col = grid.px[y * grid.w + x]; if (!col) continue;
-    ctx.fillStyle = tint ?? col; ctx.fillRect(x, y, 1, 1);
-  }
+  const c = rasterizePixels(grid.w, grid.h, grid.px, tint);
   sprites.set(key, c); return c;
 }
 function revealedSprite(pose: RevealedPose, frame: number, tint?: string): HTMLCanvasElement {
   const f = Math.floor(frame / 6) % 6; const key = `R:${pose}:${f}:${tint ?? ""}`;
   const hit = sprites.get(key); if (hit) return hit;
   const grid = paintRevealed(pose, f, colors() as unknown as RevealedPalette);
-  const c = document.createElement("canvas"); c.width = grid.w; c.height = grid.h;
-  const ctx = c.getContext("2d");
-  if (ctx) for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) {
-    const col = grid.px[y * grid.w + x]; if (!col) continue;
-    ctx.fillStyle = tint ?? col; ctx.fillRect(x, y, 1, 1);
-  }
+  const c = rasterizePixels(grid.w, grid.h, grid.px, tint);
   sprites.set(key, c); return c;
 }
 /** The veil tears as the fight goes on: 0-1 in the palace, 2-3 in the dungeon (3 below half of the phase). */
@@ -69,42 +61,65 @@ function poseOf(d: DarkState): VeiledPose {
   return "idle";
 }
 
+const palaceStaticCache = new Map<string, HTMLCanvasElement>();
+function getPalaceStatic(arena: FinaleArena): HTMLCanvasElement {
+  const key = `${arena.left}:${arena.right}:${arena.floor}`;
+  const hit = palaceStaticCache.get(key);
+  if (hit) return hit;
+  const P = colors(); const W = arena.right - arena.left; const top = arena.floor - 260;
+  const canvas = document.createElement("canvas");
+  canvas.width = W + 80;
+  canvas.height = arena.floor - top;
+  const c = canvas.getContext("2d");
+  if (c) {
+    c.translate(-(arena.left - 40), -top);
+    const g = c.createLinearGradient(0, top, 0, arena.floor);
+    g.addColorStop(0, P.sky); g.addColorStop(1, P.skyLow);
+    c.fillStyle = g; c.fillRect(arena.left - 40, top, W + 80, arena.floor - top);
+    // Stained-glass window with a dark moon behind the throne.
+    const mx = (arena.left + arena.right) / 2, my = arena.floor - 150;
+    c.fillStyle = P.stoneShade; c.beginPath(); c.ellipse(mx, my, 40, 52, 0, Math.PI, 0); c.rect(mx - 40, my, 80, 50); c.fill();
+    c.fillStyle = P.glass; c.beginPath(); c.ellipse(mx, my, 34, 46, 0, Math.PI, 0); c.rect(mx - 34, my, 68, 44); c.fill();
+    c.fillStyle = P.moon; c.globalAlpha = .85; c.beginPath(); c.arc(mx, my - 6, 18, 0, Math.PI * 2); c.fill();
+    c.fillStyle = P.void; c.globalAlpha = 1; c.beginPath(); c.arc(mx + 7, my - 9, 16, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = P.stoneShade; c.lineWidth = 2;
+    for (const dx of [-17, 0, 17]) { c.beginPath(); c.moveTo(mx + dx, my - 44); c.lineTo(mx + dx, my + 44); c.stroke(); }
+    c.beginPath(); c.moveTo(mx - 34, my + 10); c.lineTo(mx + 34, my + 10); c.stroke(); c.lineWidth = 1;
+    // Empty throne.
+    c.fillStyle = P.stoneShade; c.fillRect(mx - 16, arena.floor - 70, 32, 70);
+    c.fillStyle = P.banner; c.fillRect(mx - 11, arena.floor - 62, 22, 40);
+    c.fillStyle = P.stone; c.fillRect(mx - 20, arena.floor - 30, 40, 8); c.fillRect(mx - 20, arena.floor - 22, 6, 22); c.fillRect(mx + 14, arena.floor - 22, 6, 22);
+    c.fillStyle = P.candle; c.fillRect(mx - 18, arena.floor - 74, 3, 4); c.fillRect(mx + 15, arena.floor - 74, 3, 4);
+    // Columns & torch sconces.
+    for (let i = 0; i < 6; i++) {
+      const x = arena.left + 22 + i * (W - 44) / 5; if (Math.abs(x - mx) < 50) continue;
+      c.fillStyle = P.stoneShade; c.fillRect(x - 9, top, 18, arena.floor - top);
+      c.fillStyle = P.stone; c.fillRect(x - 7, top, 12, arena.floor - top);
+      c.fillStyle = P.stoneLight; c.fillRect(x - 7, top, 2, arena.floor - top);
+      c.fillRect(x - 11, arena.floor - 12, 22, 4); c.fillRect(x - 11, arena.floor - 210, 22, 4);
+      if (i % 2 !== 0) { c.fillStyle = P.stoneShade; c.fillRect(x - 2, arena.floor - 110, 4, 8); }
+    }
+  }
+  palaceStaticCache.set(key, canvas);
+  return canvas;
+}
+
 function drawPalace(ctx: CanvasRenderingContext2D, arena: FinaleArena, frame: number, reduced: boolean) {
   const P = colors(); const W = arena.right - arena.left; const top = arena.floor - 260;
-  const g = ctx.createLinearGradient(0, top, 0, arena.floor);
-  g.addColorStop(0, P.sky); g.addColorStop(1, P.skyLow);
-  ctx.fillStyle = g; ctx.fillRect(arena.left - 40, top, W + 80, arena.floor - top);
-  // Stained-glass window with a dark moon behind the throne.
+  ctx.drawImage(getPalaceStatic(arena), arena.left - 40, top);
   const mx = (arena.left + arena.right) / 2, my = arena.floor - 150;
-  ctx.fillStyle = P.stoneShade; ctx.beginPath(); ctx.ellipse(mx, my, 40, 52, 0, Math.PI, 0); ctx.rect(mx - 40, my, 80, 50); ctx.fill();
-  ctx.fillStyle = P.glass; ctx.beginPath(); ctx.ellipse(mx, my, 34, 46, 0, Math.PI, 0); ctx.rect(mx - 34, my, 68, 44); ctx.fill();
-  ctx.fillStyle = P.moon; ctx.globalAlpha = .85; ctx.beginPath(); ctx.arc(mx, my - 6, 18, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = P.void; ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(mx + 7, my - 9, 16, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = P.stoneShade; ctx.lineWidth = 2;
-  for (const dx of [-17, 0, 17]) { ctx.beginPath(); ctx.moveTo(mx + dx, my - 44); ctx.lineTo(mx + dx, my + 44); ctx.stroke(); }
-  ctx.beginPath(); ctx.moveTo(mx - 34, my + 10); ctx.lineTo(mx + 34, my + 10); ctx.stroke(); ctx.lineWidth = 1;
   // Light shaft from the window.
-  ctx.fillStyle = P.moon; ctx.globalAlpha = .06 + (reduced ? 0 : Math.sin(frame / 90) * .02);
+  ctx.fillStyle = P.moon; ctx.globalAlpha = .06 + (reduced ? 0 : fastSin(frame / 90) * .02);
   ctx.beginPath(); ctx.moveTo(mx - 30, my); ctx.lineTo(mx + 30, my); ctx.lineTo(mx + 80, arena.floor); ctx.lineTo(mx - 80, arena.floor); ctx.fill(); ctx.globalAlpha = 1;
-  // Empty throne.
-  ctx.fillStyle = P.stoneShade; ctx.fillRect(mx - 16, arena.floor - 70, 32, 70);
-  ctx.fillStyle = P.banner; ctx.fillRect(mx - 11, arena.floor - 62, 22, 40);
-  ctx.fillStyle = P.stone; ctx.fillRect(mx - 20, arena.floor - 30, 40, 8); ctx.fillRect(mx - 20, arena.floor - 22, 6, 22); ctx.fillRect(mx + 14, arena.floor - 22, 6, 22);
-  ctx.fillStyle = P.candle; ctx.fillRect(mx - 18, arena.floor - 74, 3, 4); ctx.fillRect(mx + 15, arena.floor - 74, 3, 4);
-  // Columns, tattered banners and torches.
+  // Swaying tattered banners and flickering torches.
   for (let i = 0; i < 6; i++) {
     const x = arena.left + 22 + i * (W - 44) / 5; if (Math.abs(x - mx) < 50) continue;
-    ctx.fillStyle = P.stoneShade; ctx.fillRect(x - 9, top, 18, arena.floor - top);
-    ctx.fillStyle = P.stone; ctx.fillRect(x - 7, top, 12, arena.floor - top);
-    ctx.fillStyle = P.stoneLight; ctx.fillRect(x - 7, top, 2, arena.floor - top);
-    ctx.fillRect(x - 11, arena.floor - 12, 22, 4); ctx.fillRect(x - 11, arena.floor - 210, 22, 4);
     if (i % 2 === 0) {
-      ctx.fillStyle = P.banner; const sway = reduced ? 0 : Math.sin(frame / 40 + i) * 1.5;
+      ctx.fillStyle = P.banner; const sway = reduced ? 0 : fastSin(frame / 40 + i) * 1.5;
       ctx.beginPath(); ctx.moveTo(x - 6, arena.floor - 190); ctx.lineTo(x + 6, arena.floor - 190); ctx.lineTo(x + 6 + sway, arena.floor - 130); ctx.lineTo(x + sway, arena.floor - 138); ctx.lineTo(x - 6 + sway, arena.floor - 128); ctx.fill();
       ctx.fillStyle = P.trim; ctx.fillRect(x - 6, arena.floor - 190, 12, 2);
     } else {
       const fl = reduced ? 0 : rnd(Math.floor(frame / 5) + i) * 2;
-      ctx.fillStyle = P.stoneShade; ctx.fillRect(x - 2, arena.floor - 110, 4, 8);
       ctx.fillStyle = P.candle; ctx.globalAlpha = .18; ctx.beginPath(); ctx.arc(x, arena.floor - 115, 14 + fl, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1; ctx.fillRect(x - 2, arena.floor - 117 - fl, 4, 6 + fl); ctx.fillStyle = P.core; ctx.fillRect(x - 1, arena.floor - 115, 2, 3);
     }
@@ -214,7 +229,7 @@ function drawShots(ctx: CanvasRenderingContext2D, d: DarkState, frame: number) {
       const img = ravenSprite(beat, body, shade, back ? P.pale : P.eye, P.deadly, pale || back ? P.ink : P.deadly, 1);
       ctx.save(); ctx.fillStyle = pale ? P.pale : P.deadly;
       for (let i = 1; i <= 3; i++) {
-        const tx = x - Math.cos(ang) * i * 5, ty = y - Math.sin(ang) * i * 5, r = Math.max(1, 2.5 - i * .5);
+        const tx = x - fastCos(ang) * i * 5, ty = y - fastSin(ang) * i * 5, r = Math.max(1, 2.5 - i * .5);
         ctx.globalAlpha = .38 / i; ctx.beginPath(); ctx.moveTo(tx, ty - r); ctx.lineTo(tx + r, ty); ctx.lineTo(tx, ty + r); ctx.lineTo(tx - r, ty); ctx.fill();
       }
       ctx.restore();
@@ -280,25 +295,51 @@ function drawPrisoner(ctx: CanvasRenderingContext2D, i: number, x: number, y: nu
   }
   if (active === "worried") { ctx.fillStyle = P.water; ctx.fillRect(bx + 6, by - 20, 1, 3); }
 }
+const dungeonStaticCache = new Map<string, HTMLCanvasElement>();
+function getDungeonStatic(arena: FinaleArena): HTMLCanvasElement {
+  const key = `${arena.left}:${arena.right}:${arena.floor}`;
+  const hit = dungeonStaticCache.get(key);
+  if (hit) return hit;
+  const P = colors(); const W = arena.right - arena.left; const top = arena.floor - 260;
+  const canvas = document.createElement("canvas");
+  canvas.width = W + 80;
+  canvas.height = arena.floor - top + 40;
+  const c = canvas.getContext("2d");
+  if (c) {
+    c.translate(-(arena.left - 40), -top);
+    const g = c.createLinearGradient(0, top, 0, arena.floor);
+    g.addColorStop(0, P.dungeon); g.addColorStop(1, P.dungeonLow);
+    c.fillStyle = g; c.fillRect(arena.left - 40, top, W + 80, arena.floor - top + 40);
+    // Cold brickwork.
+    c.fillStyle = P.brickShade; c.globalAlpha = .5;
+    for (let row = 0; row < 17; row++) {
+      const y = arena.floor - 16 - row * 16; c.fillRect(arena.left, y, W, 1);
+      for (let x = arena.left + (row % 2 ? 16 : 0); x < arena.right; x += 32) c.fillRect(x, y, 1, 16);
+    }
+    c.globalAlpha = 1;
+    // Cell frames & torch brackets (prisoners and bars drawn live so prisoners sit behind bars).
+    for (let i = 0; i < CELLS; i++) {
+      const cx = arena.left + 46 + (i % 5) * 89, cy = arena.floor - (i < 5 ? 122 : 46);
+      c.fillStyle = P.brickShade; c.fillRect(cx - 24, cy - 40, 48, 42);
+      c.fillStyle = P.void; c.fillRect(cx - 21, cy - 37, 42, 37);
+      c.fillStyle = P.torch; c.globalAlpha = .07; c.fillRect(cx - 21, cy - 37, 42, 37); c.globalAlpha = 1;
+    }
+    for (let i = 0; i < 4; i++) {
+      const x = arena.left + 90 + i * 89, y = arena.floor - 150;
+      c.fillStyle = P.metalShade; c.fillRect(x - 1, y + 2, 3, 7);
+    }
+  }
+  dungeonStaticCache.set(key, canvas);
+  return canvas;
+}
+
 function drawDungeon(ctx: CanvasRenderingContext2D, arena: FinaleArena, frame: number, reduced: boolean, original: HTMLCanvasElement | null) {
   const P = colors(); const W = arena.right - arena.left; const top = arena.floor - 260;
-  const g = ctx.createLinearGradient(0, top, 0, arena.floor);
-  g.addColorStop(0, P.dungeon); g.addColorStop(1, P.dungeonLow);
   ctx.fillStyle = P.dungeon; ctx.fillRect(arena.left - 40, top - 400, W + 80, 400);
-  ctx.fillStyle = g; ctx.fillRect(arena.left - 40, top, W + 80, arena.floor - top + 40);
-  // Cold brickwork.
-  ctx.fillStyle = P.brickShade; ctx.globalAlpha = .5;
-  for (let row = 0; row < 17; row++) {
-    const y = arena.floor - 16 - row * 16; ctx.fillRect(arena.left, y, W, 1);
-    for (let x = arena.left + (row % 2 ? 16 : 0); x < arena.right; x += 32) ctx.fillRect(x, y, 1, 16);
-  }
-  ctx.globalAlpha = 1;
-  // Two rows of cells. Cartoon cages: everyone inside is worried but unharmed.
+  ctx.drawImage(getDungeonStatic(arena), arena.left - 40, top);
+  // Prisoners behind bars.
   for (let i = 0; i < CELLS; i++) {
     const cx = arena.left + 46 + (i % 5) * 89, cy = arena.floor - (i < 5 ? 122 : 46);
-    ctx.fillStyle = P.brickShade; ctx.fillRect(cx - 24, cy - 40, 48, 42);
-    ctx.fillStyle = P.void; ctx.fillRect(cx - 21, cy - 37, 42, 37);
-    ctx.fillStyle = P.torch; ctx.globalAlpha = .07; ctx.fillRect(cx - 21, cy - 37, 42, 37); ctx.globalAlpha = 1;
     if (i < SKINS.length + 2) { ctx.globalAlpha = .85; drawPrisoner(ctx, i, cx, cy - 1, frame, reduced, original); ctx.globalAlpha = 1; }
     ctx.fillStyle = P.metalShade; for (let b = -18; b <= 18; b += 6) ctx.fillRect(cx + b, cy - 37, 1, 37);
     ctx.fillRect(cx - 21, cy - 20, 42, 1);
@@ -308,11 +349,10 @@ function drawDungeon(ctx: CanvasRenderingContext2D, arena: FinaleArena, frame: n
   for (let i = 0; i < 4; i++) {
     const x = arena.left + 90 + i * 89, y = arena.floor - 150; const fl = reduced ? 0 : rnd(Math.floor(frame / 5) + i) * 2;
     ctx.fillStyle = P.torch; ctx.globalAlpha = .14; ctx.beginPath(); ctx.arc(x, y, 18 + fl, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
-    ctx.fillStyle = P.metalShade; ctx.fillRect(x - 1, y + 2, 3, 7);
     ctx.fillStyle = P.torch; ctx.fillRect(x - 2, y - 4 - fl, 5, 6 + fl); ctx.fillStyle = P.core; ctx.fillRect(x - 1, y - 1, 2, 3);
   }
   for (let i = 0; i < 6; i++) {
-    const x = arena.left + 24 + i * 80, len = 34 + (i * 29) % 40; const sway = reduced ? 0 : Math.sin(frame / 50 + i * 2) * 2;
+    const x = arena.left + 24 + i * 80, len = 34 + (i * 29) % 40; const sway = reduced ? 0 : fastSin(frame / 50 + i * 2) * 2;
     for (let y = 0; y < len; y += 4) { ctx.fillStyle = (y >> 2) % 2 ? P.metal : P.metalShade; ctx.fillRect(Math.round(x + sway * y / len), top + 18 + y, 2, 3); }
     if (!reduced) {
       const fall = (frame * 2 + i * 67) % 260;
@@ -383,7 +423,7 @@ function drawDungeonHazards(ctx: CanvasRenderingContext2D, arena: FinaleArena, d
       for (let yy = baseY - 112; yy < baseY + 16; yy += 24) blit(ctx, summonRuneSprite(frame + yy, P.metal, P.eye, P.ink), b.x + 8, yy, 0, false, .1);
       continue;
     }
-    const wobble = b.state === "falling" ? Math.sin(frame / 3 + c.col) * .035 : 0;
+    const wobble = b.state === "falling" ? fastSin(frame / 3 + c.col) * .035 : 0;
     if (b.state === "solid" && c.t > T.cages.marker + T.cages.fall + T.cages.solid - 30 && blink) ctx.globalAlpha = .55;
     blit(ctx, cageSprite(frame + c.col, cageInk), b.x + 8, b.y + 17, wobble); ctx.globalAlpha = 1;
   }
@@ -405,11 +445,13 @@ function drawDungeonHazards(ctx: CanvasRenderingContext2D, arena: FinaleArena, d
   }
   // B3/C3: the echo preserves the hero's real silhouette and faces where it walks.
   const echoInk: AttackInk = { ink: P.ink, body: P.clone, shade: P.void, edge: P.trimLight, glow: P.trim, core: P.eye };
+  const H = T.echo.history;
   for (const c of d.clones) {
     const at = clonePosition(d, c); if (!at) continue;
     const x = Math.round(at.x / 256), y = Math.round(at.y / 256); const E = T.echo;
-    const prev = clonePosition({ ...d, phaseFrame: d.phaseFrame - 1 }, c);
-    const facing = prev && at.x !== prev.x ? (at.x > prev.x ? 1 : -1) : d.facing;
+    const pfPrev = d.phaseFrame - 1 - c.delay;
+    const prevX = pfPrev >= 1 && d.hist.length >= H * 2 ? (d.hist[(pfPrev % H) * 2] ?? at.x) : at.x;
+    const facing = at.x !== prevX ? (at.x > prevX ? 1 : -1) : d.facing;
     const alpha = c.age > E.life - 40 && blink ? .4 : .9;
     drawEchoClone(ctx, original, x, y, frame + c.delay, echoInk, Math.min(1, c.age / E.fade), alpha, facing);
     // The last quarter-second: the echo dissolves in a purple pixel burst.
@@ -426,7 +468,7 @@ function drawDungeonArena(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: 
   drawDungeonFloor(ctx, arena, d, frame);
   drawDungeonHazards(ctx, arena, d, frame, original);
   if (!d.cleared) {
-    const bx = Math.round(d.x / 256), by = Math.round(d.y / 256) + (reduced || d.attack === "lazy" ? 0 : Math.round(Math.sin(frame / 14) * 1.5));
+    const bx = Math.round(d.x / 256), by = Math.round(d.y / 256) + (reduced || d.attack === "lazy" ? 0 : Math.round(fastSin(frame / 14) * 1.5));
     const pose = poseOf(d); const tatter = tatterStage(d);
     // Mist trailing below the hovering cloak.
     ctx.fillStyle = P.cloakShade;
@@ -447,14 +489,14 @@ function drawDungeonArena(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: 
       // Fire bats gather into a rotating summoning crown before the two radial bursts.
       for (let i = 0; i < 8; i++) {
         const a = i * Math.PI / 4 + frame * .035, r = 32 - k * 18;
-        blit(ctx, batSprite(frame + i, P.deadly, P.core, P.ink), bx + Math.cos(a) * r, by - 13 + Math.sin(a) * r, a + Math.PI / 2, false, .35 + k * .6);
+        blit(ctx, batSprite(frame + i, P.deadly, P.core, P.ink), bx + fastCos(a) * r, by - 13 + fastSin(a) * r, a + Math.PI / 2, false, .35 + k * .6);
       }
       blit(ctx, summonRuneSprite(frame, P.eye, P.core, P.ink), bx, by - 13, frame * .02, false, .5 + k * .4);
     }
     if (d.attack === "echo" && d.t < T.echo.telegraph) {
       for (let i = 0; i < 3; i++) {
         const a = i * Math.PI * 2 / 3 - frame * .025, r = 12 + d.t * .45;
-        blit(ctx, summonRuneSprite(frame + i, P.trimLight, P.eye, P.ink), bx + Math.cos(a) * r, by - 13 + Math.sin(a) * r * .55, -a, false, .65);
+        blit(ctx, summonRuneSprite(frame + i, P.trimLight, P.eye, P.ink), bx + fastCos(a) * r, by - 13 + fastSin(a) * r * .55, -a, false, .65);
       }
     }
     if (!reduced) drawVeilWind(ctx, bx, by, d.facing, frame, pose, 1);
@@ -484,15 +526,14 @@ function revealedPose(d: DarkState): RevealedPose {
 }
 function drawAbyss(ctx: CanvasRenderingContext2D, arena: FinaleArena, frame: number, reduced: boolean, dark = 0) {
   const P = colors(); const W = arena.right - arena.left; const top = arena.floor - 260;
-  const g = ctx.createLinearGradient(0, top, 0, arena.floor);
-  g.addColorStop(0, P.abyss); g.addColorStop(1, P.abyssLow);
+  const g = verticalGradientCanvas([[0, P.abyss], [1, P.abyssLow]], arena.floor - top);
   ctx.fillStyle = P.abyss; ctx.fillRect(arena.left - 40, top - 400, W + 80, 400);
-  ctx.fillStyle = g; ctx.fillRect(arena.left - 40, top, W + 80, arena.floor - top + 40);
+  ctx.drawImage(g, arena.left - 40, top, W + 80, arena.floor - top + 40);
   // Red sky split by glowing cracks; heat wobble on the far layers.
-  const wob = (y: number) => (reduced ? 0 : Math.sin(frame / 11 + y / 9) * 1.2);
+  const wob = (y: number) => (reduced ? 0 : fastSin(frame / 11 + y / 9) * 1.2);
   ctx.strokeStyle = P.crack; ctx.lineWidth = 1;
   for (let i = 0; i < 5; i++) {
-    ctx.globalAlpha = .35 + (reduced ? 0 : Math.sin(frame / 40 + i) * .15);
+    ctx.globalAlpha = .35 + (reduced ? 0 : fastSin(frame / 40 + i) * .15);
     let x = arena.left + 30 + i * 96, y = top + 4; ctx.beginPath(); ctx.moveTo(x, y);
     for (let k = 0; k < 6; k++) { x += (rnd(i * 13 + k) - .5) * 30; y += 14 + rnd(i * 7 + k) * 10; ctx.lineTo(x + wob(y), y); }
     ctx.stroke();
@@ -506,12 +547,12 @@ function drawAbyss(ctx: CanvasRenderingContext2D, arena: FinaleArena, frame: num
   }
   // Chains hanging into the dark.
   for (let i = 0; i < 5; i++) {
-    const x = arena.left + 60 + i * 90, len = 40 + (i * 37) % 60; const sway = reduced ? 0 : Math.sin(frame / 60 + i * 2) * 2;
+    const x = arena.left + 60 + i * 90, len = 40 + (i * 37) % 60; const sway = reduced ? 0 : fastSin(frame / 60 + i * 2) * 2;
     for (let y = 0; y < len; y += 4) { ctx.fillStyle = (y >> 2) % 2 ? P.basaltLight : P.basaltShade; ctx.fillRect(Math.round(x + sway * y / len), top + 6 + y, 2, 3); }
   }
   // Embers rising.
   if (!reduced) for (let i = 0; i < 26; i++) {
-    const x = arena.left + rnd(i * 2.7) * W + Math.sin(frame / 30 + i) * 6, y = arena.floor - ((frame * (.4 + rnd(i) * .6) + i * 41) % 250);
+    const x = arena.left + rnd(i * 2.7) * W + fastSin(frame / 30 + i) * 6, y = arena.floor - ((frame * (.4 + rnd(i) * .6) + i * 41) % 250);
     ctx.fillStyle = i % 3 ? P.lava : P.lavaLight; ctx.globalAlpha = .7; ctx.fillRect(Math.round(x), Math.round(y), 1, 1 + (i % 2));
   }
   ctx.globalAlpha = 1;
@@ -552,14 +593,14 @@ function drawAbyssFloor(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: Da
       blit(ctx, geyserSprite(frame + x, 16, lavaInk), x, y - DARK_TUNING.tide.top + 8, 0, false, .12);
     }
     ctx.strokeStyle = P.lavaLight; ctx.globalAlpha = .4; ctx.setLineDash([2, 5]); ctx.beginPath();
-    for (let x = arena.left; x <= arena.right; x += 8) { const yy = y - DARK_TUNING.tide.top + Math.sin(x * .3 + frame / 5) * 2; if (x === arena.left) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); }
+    for (let x = arena.left; x <= arena.right; x += 8) { const yy = y - DARK_TUNING.tide.top + fastSin(x * .3 + frame / 5) * 2; if (x === arena.left) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); }
     ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
   }
   if (tide.height > 0) {
     const ty = y - tide.height;
     ctx.fillStyle = P.lava; ctx.globalAlpha = .92; ctx.fillRect(arena.left, ty, arena.right - arena.left, tide.height); ctx.globalAlpha = 1;
     for (let x = arena.left + 8; x < arena.right; x += 18) {
-      const h = 10 + (reduced ? 0 : Math.round(Math.sin(frame / 5 + x) * 4));
+      const h = 10 + (reduced ? 0 : Math.round(fastSin(frame / 5 + x) * 4));
       blit(ctx, geyserSprite(frame + x, h, lavaInk), x, ty - h / 2 + 2, 0, false, .9);
     }
   }
@@ -582,8 +623,8 @@ function drawAbyssHazards(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: 
       if (s.age < M.marker) {
         drawGroundRune(ctx, tx, ty, frame, P.lava, P.lavaLight, P.ink, blink ? .95 : .55);
         for (let i = 0; i < 8; i++) {
-          const a = i * Math.PI / 4 + frame * .015, rr = M.radius * (.8 + .2 * Math.sin(frame / 7 + i));
-          blit(ctx, summonRuneSprite(frame + i, P.crack, P.core, P.ink), tx + Math.cos(a) * rr, ty + Math.sin(a) * rr * .18, 0, false, .45);
+          const a = i * Math.PI / 4 + frame * .015, rr = M.radius * (.8 + .2 * fastSin(frame / 7 + i));
+          blit(ctx, summonRuneSprite(frame + i, P.crack, P.core, P.ink), tx + fastCos(a) * rr, ty + fastSin(a) * rr * .18, 0, false, .45);
         }
         const my = s.y / 256;
         blit(ctx, dashFlameSprite(frame, fireInk), tx, my - 15, Math.PI / 2, false, .5);
@@ -615,13 +656,13 @@ function drawAbyssHazards(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: 
       // Feathers and burning shards spiral into the eclipse.
       for (let i = 0; i < 16; i++) {
         const a = i * .39 + frame * .03, dist = 80 - ((frame * 1.5 + i * 23) % 70);
-        const x = S.x + Math.cos(a) * (r + dist), y = S.y + Math.sin(a) * (r + dist);
+        const x = S.x + fastCos(a) * (r + dist), y = S.y + fastSin(a) * (r + dist);
         blit(ctx, featherSprite(frame + i, i % 2 ? P.lava : P.trimLight, P.crack, P.ink), x, y, a, false, .75);
       }
       const crystalInk: AttackInk = { ink: P.ink, body: P.crystal, shade: P.cloakShade, edge: P.shoot, glow: P.trimLight, core: P.pale };
       for (let i = 0; i < 3; i++) {
         if (!(d.crystals & (1 << i))) continue;
-        const b = crystalBox(i); const cx = b.x + b.w / 2, cy = b.y + b.h / 2 + Math.round(Math.sin(frame / 15 + i) * 2);
+        const b = crystalBox(i); const cx = b.x + b.w / 2, cy = b.y + b.h / 2 + Math.round(fastSin(frame / 15 + i) * 2);
         ctx.strokeStyle = P.crystal; ctx.globalAlpha = .35; ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(S.x, S.y); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
         blit(ctx, sunCrystalSprite(frame + i * 2, crystalInk), cx, cy);
       }
@@ -629,7 +670,7 @@ function drawAbyssHazards(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: 
       for (let i = 0; i < 24; i++) {
         const a = -Math.PI / 2 + i * Math.PI / 12; const live = i / 24 < 1 - k;
         ctx.fillStyle = live ? P.lavaLight : P.basaltShade; ctx.globalAlpha = live ? .9 : .3;
-        ctx.save(); ctx.translate(S.x + Math.cos(a) * 43, S.y + Math.sin(a) * 43); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(3, 0); ctx.lineTo(0, 2); ctx.lineTo(-3, 0); ctx.lineTo(0, -2); ctx.fill(); ctx.restore();
+        ctx.save(); ctx.translate(S.x + fastCos(a) * 43, S.y + fastSin(a) * 43); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(3, 0); ctx.lineTo(0, 2); ctx.lineTo(-3, 0); ctx.lineTo(0, -2); ctx.fill(); ctx.restore();
       }
       ctx.globalAlpha = 1;
     } else if (d.t < S.charge + 20) {
@@ -653,7 +694,7 @@ function drawAbyssArena(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: Da
     const pose = revealedPose(d);
     // Dark mist aura and the berserk flame around him.
     ctx.fillStyle = P.cloakShade;
-    for (let i = 0; i < 3; i++) { ctx.globalAlpha = .3 - i * .08; ctx.beginPath(); ctx.ellipse(bx, by - 14, 13 + i * 4 + (reduced ? 0 : Math.sin(frame / 8 + i)), 18 + i * 3, 0, 0, Math.PI * 2); ctx.fill(); }
+    for (let i = 0; i < 3; i++) { ctx.globalAlpha = .3 - i * .08; ctx.beginPath(); ctx.ellipse(bx, by - 14, 13 + i * 4 + (reduced ? 0 : fastSin(frame / 8 + i)), 18 + i * 3, 0, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalAlpha = 1;
     if (pose === "dash" && !reduced) {
       const img = revealedSprite("dash", 0, P.trim);
@@ -673,7 +714,7 @@ function drawAbyssArena(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: Da
     // Three echo seals unfold before the storm borrows the player's earlier movement.
     if (d.attack === "storm" && d.t < T.storm.telegraph) for (let i = 0; i < 3; i++) {
       const a = i * Math.PI * 2 / 3 + frame * .03, r = 24 + d.t * .6;
-      blit(ctx, summonRuneSprite(frame + i, P.crystal, P.eye, P.ink), bx + Math.cos(a) * r, by - 18 + Math.sin(a) * r * .5, a, false, .75);
+      blit(ctx, summonRuneSprite(frame + i, P.crystal, P.eye, P.ink), bx + fastCos(a) * r, by - 18 + fastSin(a) * r * .5, a, false, .75);
     }
     // The combo's final slam uses the same jagged impact crown as the palace slam, now molten.
     if (d.attack === "combo" && d.t >= 3 * T.combo.rep + T.combo.slamCrouch - 2 && d.t <= 3 * T.combo.rep + T.combo.slamCrouch + 12) {
@@ -697,7 +738,7 @@ function drawAbyssArena(ctx: CanvasRenderingContext2D, arena: FinaleArena, d: Da
     }
     if (d.attack === "stun") for (let i = 0; i < 3; i++) {
       const a = frame / 10 + i * 2.1;
-      blit(ctx, summonRuneSprite(frame + i, P.shoot, P.trimLight, P.ink), bx + Math.cos(a) * 10, by - 36 + Math.sin(a) * 3, a, false, .8);
+      blit(ctx, summonRuneSprite(frame + i, P.shoot, P.trimLight, P.ink), bx + fastCos(a) * 10, by - 36 + fastSin(a) * 3, a, false, .8);
     }
     if (d.landing === 0 && d.attack === "lazy") drawTaunt(ctx, bx, by - VEILED_H * 1.45 - 6, d.cycleIndex, TAUNTS_P3);
   }
@@ -765,10 +806,12 @@ export function drawDarkArena(ctx: CanvasRenderingContext2D, arena: FinaleArena,
 }
 
 const TAUNTS = ["تعبت؟", "خذ راحتك…", "هذا كل اللي عندك؟", "ههه… ببطء.", "أنا مو مستعجل."] as const;
+const tauntWidthCache = new Map<string, number>();
 function drawTaunt(ctx: CanvasRenderingContext2D, x: number, y: number, i: number, list: readonly string[] = TAUNTS) {
   const P = colors(); const text = list[i % list.length] ?? "";
   ctx.font = "bold 8px Cairo, sans-serif"; ctx.direction = "rtl"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  const w = ctx.measureText(text).width + 10;
+  let w = tauntWidthCache.get(text);
+  if (w === undefined) { w = ctx.measureText(text).width + 10; tauntWidthCache.set(text, w); }
   ctx.fillStyle = P.pale; ctx.fillRect(Math.round(x - w / 2), y - 7, Math.round(w), 13); ctx.fillRect(x - 2, y + 6, 4, 3);
   ctx.fillStyle = P.ink; ctx.fillText(text, x, y);
 }
@@ -847,9 +890,9 @@ function drawFallShaft(ctx: CanvasRenderingContext2D, u: number, frame: number, 
     ctx.fillStyle = i % 3 ? P.stone : P.stoneLight; ctx.fillRect(Math.round(x), Math.round(y), size, size - 1);
     ctx.fillStyle = P.stoneShade; ctx.fillRect(Math.round(x), Math.round(y) + size - 2, size, 1);
   }
-  const bob = (n: number, amp: number) => (reduced ? 0 : Math.sin(frame / n) * amp);
+  const bob = (n: number, amp: number) => (reduced ? 0 : fastSin(frame / n) * amp);
   // The hero tumbles; the veiled figure falls calmly, cloak flaring.
-  ctx.save(); ctx.translate(196, 124 + bob(25, 4)); ctx.rotate(reduced ? -.3 : -.3 + Math.sin(frame / 18) * .18); ctx.scale(2, 2);
+  ctx.save(); ctx.translate(196, 124 + bob(25, 4)); ctx.rotate(reduced ? -.3 : -.3 + fastSin(frame / 18) * .18); ctx.scale(2, 2);
   ctx.drawImage(original, 0, 0, original.width, original.height, -original.width / 2, -original.height / 2, original.width, original.height); ctx.restore();
   const img = veiledSprite("air", reduced ? 0 : frame, undefined, tatter);
   ctx.save(); ctx.translate(292, 134 + bob(31, 3)); ctx.scale(-2, 2); ctx.drawImage(img, -VEILED_W / 2, -VEILED_H + 2); ctx.restore();
@@ -871,6 +914,14 @@ function drawSceneLine(ctx: CanvasRenderingContext2D, line: { speaker: string; t
   ctx.font = "10px Cairo, sans-serif"; ctx.fillStyle = P.pale;
   wrap(ctx, line.text, 430).forEach((l, i) => ctx.fillText(l, 460, 224 + i * 14));
   ctx.textAlign = "left"; ctx.fillStyle = P.trim; ctx.globalAlpha = Math.floor(frame / 20) % 2 ? 1 : .4; ctx.fillText("▼", 20, 250); ctx.globalAlpha = 1;
+}
+const dimSprites = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+function dimmedSprite(img: HTMLCanvasElement): HTMLCanvasElement {
+  const hit = dimSprites.get(img); if (hit) return hit;
+  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+  const x = c.getContext("2d");
+  if (x) { x.filter = "brightness(0.5)"; x.drawImage(img, 0, 0); x.filter = "none"; }
+  dimSprites.set(img, c); return c;
 }
 /** Tinted silhouette of a sprite (cached): the hero swallowed by the shadow. */
 const shades = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
@@ -940,7 +991,7 @@ function drawEnding(ctx: CanvasRenderingContext2D, scene: BossCinematic, origina
   } else if (card.title) {
     // The throne of the shadow: the hero in black with burning eyes and a dark crown; the prisoners only watch.
     ctx.fillStyle = P.void; ctx.fillRect(0, 30, 480, 170);
-    ctx.fillStyle = P.trim; ctx.globalAlpha = .16 + (reduced ? 0 : Math.sin(frame / 50) * .04); ctx.beginPath(); ctx.ellipse(240, 120, 150, 90, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.fillStyle = P.trim; ctx.globalAlpha = .16 + (reduced ? 0 : fastSin(frame / 50) * .04); ctx.beginPath(); ctx.ellipse(240, 120, 150, 90, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
     ctx.fillStyle = P.stoneShade; ctx.fillRect(206, 62, 68, 118); ctx.fillStyle = P.stone; ctx.fillRect(210, 66, 60, 110);
     ctx.fillStyle = P.stoneShade; ctx.fillRect(196, 150, 88, 34); ctx.fillStyle = P.trim; ctx.fillRect(206, 62, 68, 3);
     const hero = silhouette(original, P.void);
@@ -1001,10 +1052,11 @@ export function drawDarkCinematic(ctx: CanvasRenderingContext2D, scene: BossCine
     const img = revealed ? revealedSprite(kneel ? "kneel" : falling ? "air" : "idle", reduced ? 0 : frame) : veiledSprite(pose, reduced ? 0 : frame, undefined, tatter);
     const push = Math.min(1, scene.elapsed / 1500);
     const scale = 2 + (reduced ? 0 : push * .3);
+    const drawImg = intro && scene.lineIndex === 0 ? dimmedSprite(img) : img;
     ctx.save(); ctx.translate(intro ? 240 : 300, (intro ? 176 : 200) + drop * .8); ctx.scale(-scale, scale);
-    if (intro && scene.lineIndex === 0) { ctx.globalAlpha = .9; ctx.filter = "brightness(0.5)"; }
+    if (intro && scene.lineIndex === 0) ctx.globalAlpha = .9;
     if (kneel && !reduced && Math.floor(frame / 4) % 5 === 0) ctx.globalAlpha = .55; // the dark body flickers
-    ctx.drawImage(img, -VEILED_W / 2, -VEILED_H + 2); ctx.restore(); ctx.filter = "none"; ctx.globalAlpha = 1;
+    ctx.drawImage(drawImg, -VEILED_W / 2, -VEILED_H + 2); ctx.restore(); ctx.globalAlpha = 1;
     if (kneel) drawLightSeams(ctx, 300, 200, scale, frame, reduced);
     if (reveal && scene.lineIndex === 2) drawVeilTear(ctx, 300, 200, since, reduced);
     ctx.save(); ctx.translate(150, 200 + drop); ctx.scale(2, 2); ctx.drawImage(original, 0, 0, original.width, original.height, -8, -original.height + 1, original.width, original.height); ctx.restore();
@@ -1038,8 +1090,8 @@ export function drawDarkCinematic(ctx: CanvasRenderingContext2D, scene: BossCine
 /** The second fall: fire rushing past, basalt debris, both figures tumbling, then the Abyss floor rises. */
 function drawFireShaft(ctx: CanvasRenderingContext2D, u: number, frame: number, reduced: boolean, original: HTMLCanvasElement) {
   const P = colors(); const scroll = reduced ? 0 : frame * 11;
-  const g = ctx.createLinearGradient(0, 30, 0, 200); g.addColorStop(0, P.abyss); g.addColorStop(1, P.abyssLow);
-  ctx.fillStyle = g; ctx.fillRect(0, 30, 480, 170);
+  const g = verticalGradientCanvas([[0, P.abyss], [1, P.abyssLow]], 170);
+  ctx.drawImage(g, 0, 30, 480, 170);
   for (const side of [0, 400]) {
     ctx.fillStyle = P.basaltShade; ctx.fillRect(side, 30, 80, 170);
     ctx.fillStyle = P.crack; for (let i = 0; i < 9; i++) { const y = 30 + mod(i * 23 - scroll, 190); ctx.fillRect(side + 10 + (i * 17) % 60, y, 2, 14); }
@@ -1054,8 +1106,8 @@ function drawFireShaft(ctx: CanvasRenderingContext2D, u: number, frame: number, 
     const x = 100 + rnd(i * 4.3) * 280, y = 40 + mod(i * 37 - (reduced ? 0 : frame * (.6 + rnd(i * 2.4))), 170), size = 3 + Math.floor(rnd(i * 8.7) * 6);
     ctx.fillStyle = i % 2 ? P.brick : P.basalt; ctx.fillRect(Math.round(x), Math.round(y), size, size);
   }
-  const bob = (n: number, amp: number) => (reduced ? 0 : Math.sin(frame / n) * amp);
-  ctx.save(); ctx.translate(196, 124 + bob(23, 4)); ctx.rotate(reduced ? .3 : .3 + Math.sin(frame / 16) * .2); ctx.scale(2, 2);
+  const bob = (n: number, amp: number) => (reduced ? 0 : fastSin(frame / n) * amp);
+  ctx.save(); ctx.translate(196, 124 + bob(23, 4)); ctx.rotate(reduced ? .3 : .3 + fastSin(frame / 16) * .2); ctx.scale(2, 2);
   ctx.drawImage(original, 0, 0, original.width, original.height, -original.width / 2, -original.height / 2, original.width, original.height); ctx.restore();
   const img = revealedSprite("air", reduced ? 0 : frame);
   ctx.save(); ctx.translate(292, 134 + bob(29, 3)); ctx.scale(-2, 2); ctx.drawImage(img, -VEILED_W / 2, -VEILED_H + 2); ctx.restore();
@@ -1074,7 +1126,7 @@ function drawVeilTear(ctx: CanvasRenderingContext2D, x: number, y: number, since
   for (let i = 0; i < 14; i++) {
     const a = i / 14 * Math.PI * 2 + .3, dist = k * (60 + rnd(i) * 80);
     ctx.fillStyle = i % 2 ? P.cloak : P.trim; ctx.globalAlpha = 1 - k * .7;
-    ctx.save(); ctx.translate(x + Math.cos(a) * dist, y - 34 + Math.sin(a) * dist * .6 + k * k * 30); ctx.rotate(a + k * 4); ctx.fillRect(-4, -2, 8, 4); ctx.restore();
+    ctx.save(); ctx.translate(x + fastCos(a) * dist, y - 34 + fastSin(a) * dist * .6 + k * k * 30); ctx.rotate(a + k * 4); ctx.fillRect(-4, -2, 8, 4); ctx.restore();
   }
   ctx.globalAlpha = 1;
 }
@@ -1092,7 +1144,7 @@ function drawNameCard(ctx: CanvasRenderingContext2D, since: number, reduced: boo
   ctx.restore(); ctx.globalAlpha = 1;
   if (!reduced && k < 1) for (let i = 0; i < 18; i++) {
     const a = rnd(i * 3.3) * Math.PI * 2, dist = (1 - k) * (40 + rnd(i) * 120);
-    ctx.fillStyle = i % 2 ? P.pale : P.eye; ctx.fillRect(Math.round(240 + Math.cos(a) * dist), Math.round(92 + Math.sin(a) * dist * .5), 3, 2);
+    ctx.fillStyle = i % 2 ? P.pale : P.eye; ctx.fillRect(Math.round(240 + fastCos(a) * dist), Math.round(92 + fastSin(a) * dist * .5), 3, 2);
   }
   ctx.font = "bold 9px Cairo, sans-serif"; ctx.textAlign = "center"; ctx.direction = "rtl"; ctx.fillStyle = P.trimLight; ctx.globalAlpha = k;
   ctx.fillText("الطور الأخير · الهاوية", 240, 116); ctx.globalAlpha = 1;

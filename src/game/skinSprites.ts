@@ -1,21 +1,9 @@
 // Turns the pure skin Grids into cached canvases (browser only). Cosmetic: never read by the sim.
+import { rasterizeGrid } from "./canvasCache";
 import { paintSkin, poseKey, type Grid, type Pose, type SkinDef } from "./skins";
 
 export function toCanvas(g: Grid): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = g.w;
-  c.height = g.h;
-  const ctx = c.getContext("2d");
-  if (!ctx) throw new Error("no 2d context");
-  ctx.imageSmoothingEnabled = false;
-  for (let y = 0; y < g.h; y++)
-    for (let x = 0; x < g.w; x++) {
-      const col = g.get(x, y);
-      if (!col) continue;
-      ctx.fillStyle = col;
-      ctx.fillRect(x, y, 1, 1);
-    }
-  return c;
+  return rasterizeGrid(g.w, g.h, (x, y) => g.get(x, y));
 }
 
 const cache = new Map<string, HTMLCanvasElement>();

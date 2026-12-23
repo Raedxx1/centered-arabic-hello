@@ -1,5 +1,6 @@
 // Hand-drawn pixel painters for every final-boss attack: minions, weapons, hazards and wards.
 // Drawing only: positions and hit radii come from DarkState, so replays never change.
+import { rasterizePixels } from "./canvasCache";
 type Set = (x: number, y: number, c: string) => void;
 const cache = new Map<string, HTMLCanvasElement>();
 
@@ -14,9 +15,7 @@ function sprite(key: string, w: number, h: number, ink: string, paint: (set: Set
     const n = (dx: number, dy: number) => { const xx = x + dx, yy = y + dy; return xx >= 0 && xx < w && yy >= 0 && yy < h && filled[yy * w + xx]; };
     if (n(1, 0) || n(-1, 0) || n(0, 1) || n(0, -1)) px[y * w + x] = ink;
   }
-  const c = document.createElement("canvas"); c.width = w; c.height = h;
-  const ctx = c.getContext("2d");
-  if (ctx) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const col = px[y * w + x]; if (col) { ctx.fillStyle = col; ctx.fillRect(x, y, 1, 1); } }
+  const c = rasterizePixels(w, h, px);
   cache.set(key, c); return c;
 }
 
@@ -101,20 +100,30 @@ export function blit(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: n
   ctx.drawImage(img, -img.width / 2, -img.height / 2); ctx.restore();
 }
 
+const clothX = new Float32Array(9);
+const clothY = new Float32Array(9);
+
 /** Flowing cloth streamers drawn behind a body: smooth wind motion every frame. */
 export function drawWindCloth(ctx: CanvasRenderingContext2D, x: number, y: number, facing: number, frame: number, o: { color: string; edge: string; len: number; strands: number; width: number; lift?: number; alpha?: number }) {
   ctx.save(); ctx.globalAlpha *= o.alpha ?? 1;
   for (let s = 0; s < o.strands; s++) {
     const t = frame / 9 + s * 1.7; const len = o.len * (1 - s * .12); const oy = s * 4 - (o.strands - 1) * 2;
-    const pts: [number, number][] = [];
     for (let i = 0; i <= 8; i++) {
       const u = i / 8;
-      pts.push([x - facing * u * len, y + oy + u * (o.lift ?? 6) + Math.sin(t - u * 4) * u * 6]);
+      clothX[i] = x - facing * u * len;
+      clothY[i] = y + oy + u * (o.lift ?? 6) + Math.sin(t - u * 4) * u * 6;
     }
     ctx.fillStyle = s === 0 ? o.color : o.edge;
     ctx.beginPath();
-    pts.forEach(([px, py], i) => { const wd = o.width * (1 - i / 9); if (i === 0) ctx.moveTo(px, py - wd); else ctx.lineTo(px, py - wd); });
-    for (let i = pts.length - 1; i >= 0; i--) { const [px, py] = pts[i]!; const wd = o.width * (1 - i / 9); ctx.lineTo(px, py + wd); }
+    for (let i = 0; i <= 8; i++) {
+      const wd = o.width * (1 - i / 9);
+      if (i === 0) ctx.moveTo(clothX[i]!, clothY[i]! - wd);
+      else ctx.lineTo(clothX[i]!, clothY[i]! - wd);
+    }
+    for (let i = 8; i >= 0; i--) {
+      const wd = o.width * (1 - i / 9);
+      ctx.lineTo(clothX[i]!, clothY[i]! + wd);
+    }
     ctx.closePath(); ctx.fill();
   }
   ctx.restore();
@@ -362,7 +371,7 @@ export function sunCrystalSprite(frame: number, c: AttackInk): HTMLCanvasElement
 
 /** A total eclipse with a serrated animated corona, orbiting seals and glowing cracks across the black disc. */
 export function blackSunSprite(frame: number, radius: number, c: AttackInk): HTMLCanvasElement {
-  const f = frame % 6, r = Math.max(6, Math.round(radius));
+  const f = frame % 6, r = Math.max(6, Math.round(radius / 2) * 2);
   return sprite(`black-sun:${r}:${f}:${inkKey(c)}`, 96, 96, c.ink, set => {
     const cx = 48, cy = 48;
     for (let i = 0; i < 24; i++) {

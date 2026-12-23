@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
-import { availableGameViewport, isAppDisplay, isNativeGameShell } from "@/game/display";
+import { availableGameViewport, gameCanvasScale, isAppDisplay, isNativeGameShell } from "@/game/display";
 
 import {
   CONTROL_ACTIONS,
@@ -1132,9 +1132,14 @@ export function GameCanvas() {
           });
         }
         if (++hudTick % 6 === 0) {
-          setCombatHud({ charge: s.player.charge, cooldown: s.player.finisherCooldown });
+          setCombatHud(prev => (prev.charge === s.player.charge && prev.cooldown === s.player.finisherCooldown ? prev : { charge: s.player.charge, cooldown: s.player.finisherCooldown }));
           setHud({ frames: s.frame, deaths: s.deaths, kills: s.kills, boost: s.boost, switchMask: s.switchMask, loadout: [...s.loadout] });
-          setBossHealth(s.boss && s.boss.phase !== "dormant" ? { hp: s.boss.hp, playerHp: s.boss.playerHp } : null);
+          const nextBoss = s.boss && s.boss.phase !== "dormant" ? { hp: s.boss.hp, playerHp: s.boss.playerHp } : null;
+          setBossHealth(prev => {
+            if (!prev && !nextBoss) return prev;
+            if (prev && nextBoss && prev.hp === nextBoss.hp && prev.playerHp === nextBoss.playerHp) return prev;
+            return nextBoss;
+          });
         }
       } else acc = 0;
       Object.assign(uiPad, { confirm: padConfirm, back: padBack, left: padLeft, right: padRight, up: padUp, down: padDown });
@@ -1146,7 +1151,10 @@ export function GameCanvas() {
       const renderer = rendererRef.current;
       renderer.viewWidth = width / zoom;
       renderer.viewHeight = height / zoom;
-      const displayScale = Math.min(4, Math.max(2, Math.ceil(zoom * window.devicePixelRatio)));
+      const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+      const highDensityTouch = navigator.maxTouchPoints > 0 && window.devicePixelRatio >= 3;
+      const lowPowerDevice = navigator.hardwareConcurrency <= 4 || (deviceMemory !== undefined && deviceMemory <= 4) || highDensityTouch;
+      const displayScale = gameCanvasScale(zoom, window.devicePixelRatio, lowPowerDevice ? 1.5 : 4);
       const renderWidth = Math.ceil(renderer.viewWidth * displayScale);
       const renderHeight = Math.ceil(renderer.viewHeight * displayScale);
       if (canvas.width !== renderWidth || canvas.height !== renderHeight) {
