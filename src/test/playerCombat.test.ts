@@ -3,7 +3,7 @@ import { IN_ATTACK, IN_RANGED, IN_JUMP, IN_RIGHT } from '../game/input';
 import { C, createSim, step, hashState, SUB, EV_BOMB, EV_CHARGE_READY, EV_FINISHER, type Enemy } from '../game/sim';
 import { type Level } from '../game/level';
 import { replay } from '../game/recorder';
-import { damageBoss, createBoss } from '../game/boss';
+import { BOSS_RULES, damageBoss, createBoss } from '../game/boss';
 
 const arena: Level = { id: 'ranged', name: 'اختبار', theme: 'factory', width: 50, height: 18,
   tiles: Array.from({ length: 18 }, (_, y) => (y >= 15 ? '#' : '.').repeat(50)), startX: 2, startY: 14, signs: [], enemies: [] };
@@ -84,7 +84,7 @@ describe('quick shot and charged finisher', () => {
   });
   it('deals four boss damage and interrupts its current attack instead of instantly killing it', () => {
     const b = createBoss({ left: 16, right: 464, floor: 240 }); b.phase = 'rush';
-    damageBoss(b, 4, true); expect(b.hp).toBe(8); expect(b.phase).toBe('recover'); expect(b.timer).toBe(90);
+    damageBoss(b, 4, true); expect(b.hp).toBe(BOSS_RULES.health - 4); expect(b.phase).toBe('recover'); expect(b.timer).toBe(90);
   });
   it('sweeps the charged projectile against walls, preventing hits behind terrain', () => {
     const s = createSim(arena), e = enemy(200); s.enemies = [e];

@@ -48,13 +48,18 @@ export function ChestOverlay({ levelIndex = 0, offer, picks, loadout: liveLoadou
   const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [revealed, setRevealed] = useState(reduced);
   const revealedRef = useRef(reduced);
-  const [focused, setFocused] = useState(() => offer.findIndex((_, index) => !picks.includes(index)));
+  const [focused, setFocused] = useState(() => Math.max(0, offer.findIndex((_, index) => !picks.includes(index))));
   const [selected, setSelected] = useState<number | null>(null);
   const selectingRef = useRef(false);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const cardsRowRef = useRef<HTMLDivElement | null>(null);
   const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const weights = lootWeights(levelIndex, boss ? (bossName === "سولاتري" ? "solatri" : true) : false);
   const needed = Math.min(boss ? 2 : 1, offer.length);
+  const bestRarity: CardRarity = offer.reduce<CardRarity>((best, cardIdx) => {
+    const r = CARD_DEFS[cardIdx]?.rarity ?? "common";
+    return RARITY_STARS[r] > RARITY_STARS[best] ? r : best;
+  }, "common");
 
   const reveal = useCallback(() => {
     if (revealedRef.current) return;
@@ -77,14 +82,29 @@ export function ChestOverlay({ levelIndex = 0, offer, picks, loadout: liveLoadou
     if (reduced) return;
     timers.current.push(setTimeout(reveal, 650));
     return () => { for (const timer of timers.current) clearTimeout(timer); timers.current = []; };
+  }, [reduced, reveal]);
+
+  const focusCardNode = useCallback((index: number) => {
+    const node = buttons.current[index];
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    const row = cardsRowRef.current;
+    if (row && row.scrollWidth > row.clientWidth + 2) {
+      node.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", inline: "center", block: "nearest" });
+    }
   }, [reduced]);
+
+  useEffect(() => {
+    if (!revealed) return;
+    focusCardNode(focused);
+  }, [revealed, focused, focusCardNode]);
 
   const pick = useCallback((index: number) => {
     if (!revealed || selectingRef.current || picks.includes(index) || offer[index] === undefined) return;
     selectingRef.current = true;
     setSelected(index);
     audio.sfx("cardPick");
-    const timer = setTimeout(() => onPick(index), reduced ? 0 : 140);
+    const timer = setTimeout(() => onPick(index), reduced ? 0 : 200);
     timers.current.push(timer);
   }, [offer, onPick, picks, reduced, revealed]);
 
@@ -92,60 +112,100 @@ export function ChestOverlay({ levelIndex = 0, offer, picks, loadout: liveLoadou
     const available = offer.map((_, index) => index).filter(index => !picks.includes(index));
     if (!available.length) return;
     const current = available.indexOf(focused);
-    const next = available[(current + direction + available.length) % available.length] ?? available[0]!;
-    setFocused(next);
-    buttons.current[next]?.focus();
-    buttons.current[next]?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", inline: "center", block: "nearest" });
-  }, [focused, offer, picks, reduced]);
+    const start = current >= 0 ? current : 0;
+    const next = available[(start + direction + available.length) % available.length] ?? available[0]!;
+    if (next !== focused) {
+      setFocused(next);
+      audio.sfx("cardMove");
+    }
+    focusCardNode(next);
+  }, [focused, focusCardNode, offer, picks]);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.code === "Escape") { event.preventDefault(); reveal(); return; }
       if (!revealed && (event.code === "Space" || event.code === "Enter")) { event.preventDefault(); reveal(); return; }
       if (/^Digit[1-5]$/.test(event.code)) { event.preventDefault(); pick(Number(event.code.slice(5)) - 1); return; }
-      if (event.code === "ArrowLeft" || event.code === "ArrowUp") { event.preventDefault(); move(-1); }
-      if (event.code === "ArrowRight" || event.code === "ArrowDown") { event.preventDefault(); move(1); }
+      // RTL row: index 0 sits on the right, higher indices sit to the left.
+      if (event.code === "ArrowLeft") { event.preventDefault(); move(1); }
+      if (event.code === "ArrowRight") { event.preventDefault(); move(-1); }
+      if (event.code === "ArrowUp") { event.preventDefault(); move(-1); }
+      if (event.code === "ArrowDown") { event.preventDefault(); move(1); }
       if (event.code === "Enter" || event.code === "Space") { event.preventDefault(); pick(focused); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [focused, move, pick, reveal, revealed]);
 
+  // Keep latest callbacks in a ref so the RAF loop never resets edge/repeat timers when `focused` changes.
+  const navRef = useRef({ focused, move, pick, reveal, revealed });
+  navRef.current = { focused, move, pick, reveal, revealed };
+
   useEffect(() => {
     if (typeof navigator.getGamepads !== "function") return;
     let raf = 0;
-    let prior = { left: false, right: false, confirm: false };
-    const poll = () => {
+    let priorDir = 0;
+    let holdSince = 0;
+    let lastRepeat = 0;
+    let priorConfirm = false;
+    let priorSkip = false;
+    const poll = (now: number) => {
       const pad = Array.from(navigator.getGamepads()).find(item => item?.connected);
-      const left = !!pad && ((pad.axes[0] ?? 0) < -.55 || !!pad.buttons[14]?.pressed);
-      const right = !!pad && ((pad.axes[0] ?? 0) > .55 || !!pad.buttons[15]?.pressed);
-      const confirm = !!pad?.buttons[0]?.pressed;
-      if (left && !prior.left) move(-1);
-      if (right && !prior.right) move(1);
-      if (confirm && !prior.confirm) revealed ? pick(focused) : reveal();
-      prior = { left, right, confirm };
+      const ax = pad?.axes[0] ?? 0;
+      const ay = pad?.axes[1] ?? 0;
+      const left = !!pad && (ax < -0.55 || !!pad.buttons[14]?.pressed);
+      const right = !!pad && (ax > 0.55 || !!pad.buttons[15]?.pressed);
+      const up = !!pad && (ay < -0.55 || !!pad.buttons[12]?.pressed);
+      const down = !!pad && (ay > 0.55 || !!pad.buttons[13]?.pressed);
+      // RTL layout: pressing Left moves to the next card (+1), pressing Right moves to previous (-1).
+      const dir = (left || down) && !(right || up) ? 1 : (right || up) && !(left || down) ? -1 : 0;
+      const confirm = !!pad && (!!pad.buttons[0]?.pressed || !!pad.buttons[2]?.pressed);
+      const skip = !!pad && (!!pad.buttons[1]?.pressed || !!pad.buttons[9]?.pressed);
+      const st = navRef.current;
+
+      if (dir !== 0) {
+        if (dir !== priorDir) {
+          st.move(dir);
+          holdSince = now;
+          lastRepeat = now;
+        } else if (now - holdSince >= 340 && now - lastRepeat >= 175) {
+          st.move(dir);
+          lastRepeat = now;
+        }
+      }
+      priorDir = dir;
+
+      if (confirm && !priorConfirm) st.revealed ? st.pick(st.focused) : st.reveal();
+      if (skip && !priorSkip && !st.revealed) st.reveal();
+      priorConfirm = confirm;
+      priorSkip = skip;
       raf = requestAnimationFrame(poll);
     };
     raf = requestAnimationFrame(poll);
     return () => cancelAnimationFrame(raf);
-  }, [focused, move, pick, reveal, revealed]);
+  }, []);
 
   return (
-    <div className={`chest-overlay ${revealed ? "is-revealed" : ""}`} dir="rtl" role="dialog" aria-modal="true" aria-labelledby="chest-title">
+    <div className={`chest-overlay ${revealed ? "is-revealed" : ""}`} data-best={bestRarity} dir="rtl" role="dialog" aria-modal="true" aria-labelledby="chest-title">
       <div className="chest-rays" aria-hidden="true" />
-      {!revealed && <div className="chest-drop" aria-hidden="true"><span className="chest-lid" /><span className="chest-body">◆</span>{Array.from({ length: 10 }, (_, i) => <i key={i} style={{ "--spark": i } as CSSProperties} />)}</div>}
+      <div className="chest-vignette" aria-hidden="true" />
+      {!revealed && <div className="chest-drop" aria-hidden="true"><span className="chest-lid" /><span className="chest-body">◆</span>{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ "--spark": i } as CSSProperties} />)}</div>}
       <div className="chest-heading">
         <span className="chest-timer">المؤقت متوقف</span>
         <h2 id="chest-title">{boss ? `غنيمة ${bossName}` : "صندوق الطاقة"}</h2>
-        <p>{boss && needed === 2 ? `اختر بطاقتين · ${picks.length}/${needed}` : "اختر بطاقة واحدة"}</p>
+        <p className="chest-subtitle">{boss && needed === 2 ? `اختر بطاقتين · ${picks.length}/${needed}` : "اختر بطاقة واحدة"}</p>
         <p className="chest-odds">حظ جديد كل جولة · فرص الرتب لكل سحبة قبل استبعاد البطاقات المكتملة</p>
         <p className="chest-odds">{(["common", "rare", "epic", "legendary"] as const).map((rarity, index) => `${RARITY_LABEL[rarity]} ${(weights[index] ?? 0) / 10}%`).join(" · ")}</p>
       </div>
       {!revealed && <button type="button" className="chest-skip" onClick={reveal}>تخطي الأنيميشن ←</button>}
-      <div className="chest-cards" role="list" aria-label="البطاقات المعروضة">
+      <div ref={cardsRowRef} className="chest-cards" role="list" aria-label="البطاقات المعروضة">
         {offer.map((cardIndex, index) => {
           const card = CARD_DEFS[cardIndex]!;
           const claimed = picks.includes(index);
+          const isFocused = revealed && !claimed && focused === index;
+          const anyFocused = revealed && !claimed && focused >= 0 && !picks.includes(focused);
+          const currentStack = loadout[cardIndex] ?? 0;
+          const nextStack = Math.min(card.maxStacks, currentStack + 1);
           const description = cardValueText(cardIndex, claimed ? loadout : liveLoadout);
           return (
             <button
@@ -154,28 +214,50 @@ export function ChestOverlay({ levelIndex = 0, offer, picks, loadout: liveLoadou
               type="button"
               role="listitem"
               data-rarity={card.rarity}
-              className={`chest-card ${revealed ? "is-facing" : ""} ${selected === index ? "is-selected" : ""}`}
+              className={`chest-card ${revealed ? "is-facing" : ""} ${isFocused ? "is-focused" : ""} ${anyFocused && !isFocused && !claimed ? "is-dimmed" : ""} ${claimed ? "is-claimed" : ""} ${selected === index ? "is-selected" : ""}`}
               style={{ "--card-order": index } as CSSProperties}
               disabled={!revealed || claimed || selected !== null}
+              onFocus={() => { if (revealed && !claimed && selected === null) setFocused(index); }}
+              onMouseEnter={() => { if (revealed && !claimed && selected === null) setFocused(index); }}
               onClick={() => pick(index)}
+              aria-current={isFocused ? "true" : undefined}
               aria-label={`${index + 1}. ${card.name}، ${RARITY_LABEL[card.rarity]}، ${description}`}
             >
-              <span className="chest-card__back" aria-hidden="true">◆</span>
-              <span className="chest-card__front">
-                <span className="chest-card__number">{index + 1}</span>
-                <span className="chest-card__rarity">{RARITY_LABEL[card.rarity]} · {"★".repeat(RARITY_STARS[card.rarity])}</span>
-                <CardIcon id={card.id} />
-                <strong>{card.name}</strong>
-                <span className="chest-card__value">{description}</span>
-                <span className="chest-card__stack">التكديس {Math.min(card.maxStacks, (loadout[cardIndex] ?? 0) + 1)}/{card.maxStacks}</span>
-                {claimed && <span className="chest-card__claimed">تم الاختيار ✓</span>}
-                {selected === index && <span className="chest-card__shards" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ "--shard": i } as CSSProperties} />)}</span>}
+              {isFocused && <span className="chest-card__cursor" aria-hidden="true">▼</span>}
+              <span className="chest-card__glow" aria-hidden="true" />
+              <span className="chest-card__tilt">
+                <span className="chest-card__back" aria-hidden="true">
+                  <span className="chest-card__back-crest">◆</span>
+                </span>
+                <span className="chest-card__front">
+                  <span className="chest-card__top">
+                    <span className="chest-card__rarity">{RARITY_LABEL[card.rarity]} · {"★".repeat(RARITY_STARS[card.rarity])}</span>
+                    <span className="chest-card__number">{index + 1}</span>
+                  </span>
+                  <span className="chest-card__emblem" aria-hidden="true">
+                    <span className="chest-card__halo" />
+                    <CardIcon id={card.id} />
+                  </span>
+                  <strong className="chest-card__title">{card.name}</strong>
+                  <span className="chest-card__value">{description}</span>
+                  <span className="chest-card__stack">
+                    <span className="chest-card__pips" aria-hidden="true">
+                      {Array.from({ length: card.maxStacks }, (_, pip) => (
+                        <i key={pip} className={pip < currentStack ? "is-filled" : pip === currentStack ? "is-next" : ""} />
+                      ))}
+                    </span>
+                    <span>التكديس {nextStack}/{card.maxStacks}</span>
+                  </span>
+                  {isFocused && <span className="chest-card__focus-tag">جاهز للاختيار</span>}
+                  {claimed && <span className="chest-card__claimed">تم الاختيار ✓</span>}
+                  {selected === index && <span className="chest-card__shards" aria-hidden="true">{Array.from({ length: 16 }, (_, i) => <i key={i} style={{ "--shard": i } as CSSProperties} />)}</span>}
+                </span>
               </span>
             </button>
           );
         })}
       </div>
-      {revealed && <p className="chest-help">1–5 للاختيار · ← → للتنقل · Enter للتأكيد</p>}
+      {revealed && <p className="chest-help">1–5 للاختيار · ← → أو الكنترولر للتنقل · Enter / A للتأكيد</p>}
     </div>
   );
 }

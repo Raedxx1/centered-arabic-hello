@@ -525,69 +525,134 @@
 .loadout-chip b { position: absolute; right: -3px; bottom: -4px; min-width: 12px; border-radius: 4px; color: var(--background); background: var(--foreground); font: 900 9px monospace; text-align: center; }
 
 /* Fast, cosmetic chest opening. It never feeds values back into the simulation. */
-.chest-overlay { position: absolute; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; overflow: hidden; padding: 12px; color: var(--foreground); background: color-mix(in oklch, var(--background) 88%, transparent); backdrop-filter: blur(4px); touch-action: pan-x; }
-.chest-rays { position: absolute; width: 150vmax; aspect-ratio: 1; opacity: .14; background: repeating-conic-gradient(from 0deg, var(--rarity-legendary) 0deg 5deg, transparent 5deg 15deg); animation: chest-rays-spin 12s linear infinite; pointer-events: none; }
-.chest-heading { position: relative; z-index: 2; text-align: center; }
-.chest-heading h2 { margin: 2px 0 0; font-size: clamp(20px, 4vw, 32px); font-weight: 900; color: var(--rarity-legendary); text-shadow: 0 2px 0 var(--chest-ink); }
+.chest-overlay { --best-rarity: var(--rarity-common); position: absolute; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; overflow: clip; padding: 14px; color: var(--foreground); background: radial-gradient(circle at 50% 42%, color-mix(in oklch, var(--best-rarity) 18%, var(--background)) 0%, color-mix(in oklch, var(--background) 93%, #000) 70%); backdrop-filter: blur(8px); touch-action: pan-x; animation: chest-overlay-in .32s cubic-bezier(.22, 1, .36, 1) both; }
+.chest-overlay[data-best="rare"] { --best-rarity: var(--rarity-rare); }
+.chest-overlay[data-best="epic"] { --best-rarity: var(--rarity-epic); }
+.chest-overlay[data-best="legendary"] { --best-rarity: var(--rarity-legendary); }
+.chest-rays { position: absolute; left: 50%; top: 50%; width: 160vmax; aspect-ratio: 1; opacity: .18; background: repeating-conic-gradient(from 0deg, var(--best-rarity) 0deg 4deg, transparent 4deg 14deg); animation: chest-rays-spin 14s linear infinite; pointer-events: none; mask-image: radial-gradient(circle, #000 10%, transparent 62%); }
+.chest-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 38%, color-mix(in oklch, #000 55%, transparent) 100%); }
+.chest-heading { position: relative; z-index: 2; text-align: center; animation: chest-heading-in .45s .05s cubic-bezier(.2, 1.15, .35, 1) both; }
+.chest-heading h2 { margin: 4px 0 2px; font-size: clamp(22px, 4.2vw, 36px); font-weight: 900; letter-spacing: -.01em; color: var(--rarity-legendary); text-shadow: 0 3px 0 var(--chest-ink), 0 0 22px color-mix(in oklch, var(--best-rarity) 55%, transparent); }
 .chest-heading p { margin: 0; font-size: 12px; font-weight: 800; }
-.chest-timer { display: inline-block; padding: 2px 9px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); background: var(--background); font-size: 10px; font-weight: 900; }
-.chest-skip { position: absolute; top: 12px; right: 12px; z-index: 5; min-height: 36px; padding: 6px 12px; border: 2px solid var(--border); border-radius: 8px; color: var(--foreground); background: var(--card); font-weight: 800; cursor: pointer; }
-.chest-drop { position: relative; z-index: 2; width: 72px; height: 62px; margin: 20px; animation: chest-drop .42s cubic-bezier(.2,.9,.25,1.25) both, chest-shake .12s .42s 2; }
-.chest-body, .chest-lid { position: absolute; left: 4px; width: 64px; border: 4px solid var(--chest-ink); color: var(--rarity-legendary); background: var(--primary); text-align: center; box-shadow: inset 0 0 0 3px var(--rarity-common); }
-.chest-body { bottom: 0; height: 38px; font-size: 25px; line-height: 28px; }
-.chest-lid { top: 2px; height: 25px; border-radius: 8px 8px 0 0; transform-origin: left bottom; animation: chest-lid-open .25s .5s both; }
-.chest-drop i { position: absolute; left: 34px; top: 26px; width: 4px; height: 4px; background: var(--rarity-legendary); transform: rotate(calc(var(--spark) * 36deg)) translateX(12px); animation: chest-spark .35s calc(.45s + var(--spark) * 12ms) both; }
-.chest-cards { position: relative; z-index: 3; display: flex; gap: 12px; width: 100%; max-width: 1060px; align-items: center; justify-content: center; perspective: 1000px; }
-.chest-card { --rarity: var(--rarity-common); position: relative; flex: 0 0 174px; width: 174px; height: 280px; padding: 0; border: 0; border-radius: 12px; color: var(--foreground); background: transparent; transform-style: preserve-3d; cursor: pointer; opacity: 1; transition: transform .14s, filter .14s; animation: chest-card-arrive .42s calc(var(--card-order) * 65ms) both; }
+.chest-subtitle { color: var(--foreground); font-size: 13px !important; margin-bottom: 2px !important; }
+.chest-timer { display: inline-block; padding: 3px 11px; border: 1px solid color-mix(in oklch, var(--accent) 75%, transparent); border-radius: 999px; color: var(--accent); background: color-mix(in oklch, var(--chest-ink) 88%, transparent); font-size: 10px; font-weight: 900; box-shadow: 0 0 12px color-mix(in oklch, var(--accent) 25%, transparent); }
+.chest-skip { position: absolute; top: 14px; right: 14px; z-index: 5; min-height: 36px; padding: 6px 14px; border: 2px solid var(--border); border-radius: 10px; color: var(--foreground); background: color-mix(in oklch, var(--card) 92%, transparent); font-weight: 800; cursor: pointer; transition: transform .15s, border-color .15s; }
+.chest-skip:hover { transform: translateY(-1px); border-color: var(--accent); }
+.chest-drop { position: relative; z-index: 2; width: 76px; height: 66px; margin: 18px; animation: chest-drop .42s cubic-bezier(.2,.9,.25,1.25) both, chest-shake .12s .42s 2; }
+.chest-body, .chest-lid { position: absolute; left: 6px; width: 64px; border: 4px solid var(--chest-ink); color: var(--rarity-legendary); background: linear-gradient(180deg, var(--primary), color-mix(in oklch, var(--primary) 68%, #000)); text-align: center; box-shadow: inset 0 0 0 3px var(--rarity-common), 0 0 18px color-mix(in oklch, var(--best-rarity) 45%, transparent); }
+.chest-body { bottom: 0; height: 40px; border-radius: 0 0 8px 8px; font-size: 25px; line-height: 30px; }
+.chest-lid { top: 2px; height: 26px; border-radius: 10px 10px 0 0; transform-origin: left bottom; animation: chest-lid-open .26s .48s cubic-bezier(.2, 1.3, .4, 1) both; }
+.chest-drop i { position: absolute; left: 36px; top: 26px; width: 5px; height: 5px; border-radius: 999px; background: var(--rarity-legendary); box-shadow: 0 0 8px var(--rarity-legendary); transform: rotate(calc(var(--spark) * 30deg)) translateX(12px); animation: chest-spark .38s calc(.44s + var(--spark) * 10ms) both; }
+
+.chest-cards { position: relative; z-index: 3; display: flex; gap: 14px; width: 100%; max-width: 1120px; padding: 22px 10px 14px; align-items: center; justify-content: center; perspective: 1200px; }
+.chest-card { --rarity: var(--rarity-common); position: relative; flex: 0 0 188px; width: 188px; height: 304px; padding: 0; border: 0; border-radius: 16px; color: var(--foreground); background: transparent; transform-style: preserve-3d; cursor: pointer; opacity: 1; transition: transform .22s cubic-bezier(.2, 1.25, .4, 1), filter .22s ease, opacity .2s ease; animation: chest-card-arrive .52s calc(var(--card-order) * 75ms) cubic-bezier(.2, 1.2, .35, 1) both; }
 .chest-card[data-rarity="rare"] { --rarity: var(--rarity-rare); }
 .chest-card[data-rarity="epic"] { --rarity: var(--rarity-epic); }
 .chest-card[data-rarity="legendary"] { --rarity: var(--rarity-legendary); }
-.chest-card:disabled { opacity: 1; }
-.chest-card.is-facing:hover, .chest-card.is-facing:focus-visible { z-index: 4; outline: none; transform: translateY(-9px) scale(1.035); filter: drop-shadow(0 0 14px var(--rarity)); }
-.chest-card__back, .chest-card__front { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; border: 4px solid var(--rarity); border-radius: 12px; backface-visibility: hidden; overflow: hidden; box-shadow: inset 0 0 0 2px var(--chest-ink), 0 5px 0 var(--chest-ink); }
-.chest-card__back { align-items: center; justify-content: center; color: var(--rarity-legendary); background: var(--chest-ink); font-size: 50px; }
-.chest-card.is-facing .chest-card__back { animation: chest-back-flip .34s calc(var(--card-order) * 65ms) both; }
-.chest-card__front { padding: 9px 8px 7px; gap: 5px; background: linear-gradient(155deg, color-mix(in oklch, var(--rarity) 18%, var(--card)), var(--card) 48%, color-mix(in oklch, var(--rarity) 9%, var(--card))); transform: rotateY(180deg); }
-.chest-card.is-facing .chest-card__front { animation: chest-front-flip .34s calc(var(--card-order) * 65ms) both; }
-.chest-card__front::after { content: ""; position: absolute; inset: -30% auto -30% -50%; width: 25%; background: color-mix(in oklch, var(--foreground) 35%, transparent); transform: rotate(20deg); transition: left .3s; pointer-events: none; }
-.chest-card:hover .chest-card__front::after, .chest-card:focus-visible .chest-card__front::after { left: 130%; }
-.chest-card__number { position: absolute; top: 5px; left: 6px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--background); background: var(--chest-ink); font: 900 12px monospace; }
-.chest-card__rarity { width: 100%; min-height: 25px; padding: 3px 22px 3px 3px; border-bottom: 2px solid var(--rarity); color: var(--rarity); font-size: 10px; font-weight: 900; }
-.chest-card__icon { width: 62px; height: 62px; margin: 4px; padding: 8px; color: var(--rarity); background: var(--chest-ink); border: 2px solid var(--rarity); border-radius: 8px; filter: drop-shadow(0 0 6px var(--rarity)); }
-.chest-card__front strong { font-size: 18px; font-weight: 900; }
-.chest-card__value { min-height: 37px; font-size: 11px; line-height: 1.55; font-weight: 800; }
-.chest-card__stack { margin-top: auto; color: var(--muted-foreground); font-size: 9px; font-weight: 800; }
-.chest-card__claimed { position: absolute; inset: 40% 4px auto; padding: 6px; border: 2px solid var(--accent); border-radius: 7px; color: var(--accent); background: var(--background); font-weight: 900; transform: rotate(-8deg); }
-.chest-card.is-selected { animation: chest-card-pick .16s both; }
-.chest-card__shards { position: absolute; inset: 50%; pointer-events: none; }
-.chest-card__shards i { position: absolute; width: 7px; height: 7px; background: var(--rarity); transform: rotate(calc(var(--shard) * 30deg)) translateX(8px); animation: chest-shard .18s both; }
-.chest-odds { max-width: 650px; padding-inline: 10px; font-size: 10px; color: var(--muted-foreground); }
-.chest-help { position: relative; z-index: 2; margin: 0; color: var(--muted-foreground); font-size: 10px; font-weight: 800; }
-@keyframes chest-drop { from { transform: translateY(-240px); } 75% { transform: translateY(8px); } to { transform: translateY(0); } }
+.chest-card:disabled { opacity: 1; cursor: default; }
+
+.chest-card__tilt { position: absolute; inset: 0; transform-style: preserve-3d; }
+.chest-card.is-facing .chest-card__tilt { animation: chest-card-float 3.4s calc(.45s + var(--card-order) * 260ms) ease-in-out infinite; }
+.chest-card.is-facing.is-dimmed { opacity: .8; transform: scale(.965); filter: saturate(.88); }
+.chest-card.is-facing.is-focused,
+.chest-card.is-facing:hover,
+.chest-card.is-facing:focus-visible { z-index: 6; opacity: 1; outline: none; transform: translateY(-16px) scale(1.07); filter: drop-shadow(0 0 18px color-mix(in oklch, var(--rarity) 85%, transparent)); }
+.chest-card.is-facing.is-focused .chest-card__tilt,
+.chest-card.is-facing:hover .chest-card__tilt,
+.chest-card.is-facing:focus-visible .chest-card__tilt { animation: none; }
+.chest-card.is-facing.is-claimed { opacity: .74; filter: saturate(.72); transform: translateY(4px) scale(.95); }
+.chest-card.is-facing.is-claimed .chest-card__tilt { animation: none; }
+
+.chest-card__cursor { position: absolute; top: -22px; left: 50%; z-index: 9; transform: translateX(-50%); color: #fff; font-size: 16px; line-height: 1; text-shadow: 0 0 10px var(--rarity), 0 2px 0 var(--chest-ink); animation: chest-cursor-bob .7s ease-in-out infinite alternate; pointer-events: none; }
+.chest-card__glow { position: absolute; inset: -6px; border-radius: 20px; opacity: 0; pointer-events: none; background: radial-gradient(circle, color-mix(in oklch, var(--rarity) 45%, transparent), transparent 70%); transition: opacity .2s; }
+.chest-card.is-focused .chest-card__glow,
+.chest-card:hover .chest-card__glow { opacity: 1; animation: chest-focus-pulse 1.3s ease-in-out infinite; }
+
+.chest-card__back, .chest-card__front { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; border-radius: 16px; backface-visibility: hidden; overflow: hidden; }
+.chest-card__back { justify-content: center; border: 3px solid color-mix(in oklch, var(--rarity) 85%, #fff); background: radial-gradient(circle at 50% 45%, color-mix(in oklch, var(--rarity) 24%, var(--chest-ink)), var(--chest-ink) 74%); box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--rarity) 45%, transparent), 0 8px 0 #090612, 0 14px 24px rgba(0,0,0,.55); }
+.chest-card__back::before { content: ""; position: absolute; inset: 8px; border: 1px dashed color-mix(in oklch, var(--rarity) 55%, transparent); border-radius: 10px; pointer-events: none; }
+.chest-card__back-crest { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 18px; transform: rotate(45deg); border: 2px solid var(--rarity); color: var(--rarity-legendary); background: color-mix(in oklch, var(--rarity) 18%, var(--chest-ink)); font-size: 30px; box-shadow: 0 0 20px color-mix(in oklch, var(--rarity) 55%, transparent); }
+.chest-card.is-facing .chest-card__back { animation: chest-back-flip .44s calc(var(--card-order) * 75ms) cubic-bezier(.22, 1.25, .36, 1) both; }
+
+.chest-card__front { padding: 10px 10px 9px; gap: 7px; border: 3px solid color-mix(in oklch, var(--rarity) 88%, #fff); background: linear-gradient(165deg, color-mix(in oklch, var(--rarity) 26%, var(--card)) 0%, color-mix(in oklch, var(--chest-ink) 84%, var(--card)) 46%, color-mix(in oklch, var(--rarity) 16%, var(--chest-ink)) 100%); box-shadow: inset 0 1px 0 color-mix(in oklch, #fff 30%, transparent), inset 0 0 0 2px color-mix(in oklch, var(--chest-ink) 85%, transparent), 0 8px 0 #090612, 0 16px 28px rgba(0,0,0,.55); transform: rotateY(180deg); transition: border-color .18s, box-shadow .18s; }
+.chest-card.is-focused .chest-card__front,
+.chest-card:hover .chest-card__front,
+.chest-card:focus-visible .chest-card__front { border-color: #fff; box-shadow: inset 0 0 0 2px var(--rarity), 0 0 0 3px var(--rarity), 0 10px 0 #090612, 0 20px 36px rgba(0,0,0,.7); }
+.chest-card.is-facing .chest-card__front { animation: chest-front-flip .44s calc(var(--card-order) * 75ms) cubic-bezier(.22, 1.25, .36, 1) both; }
+.chest-card__front::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, transparent 0 3px, color-mix(in oklch, #fff 3%, transparent) 3px 4px); pointer-events: none; }
+.chest-card__front::after { content: ""; position: absolute; inset: -35% auto -35% -65%; width: 34%; background: linear-gradient(90deg, transparent, color-mix(in oklch, #fff 45%, transparent), transparent); transform: rotate(22deg); pointer-events: none; }
+.chest-card.is-facing .chest-card__front::after { animation: chest-shimmer .75s calc(.32s + var(--card-order) * 85ms) cubic-bezier(.25, .8, .25, 1) both; }
+.chest-card.is-facing.is-focused .chest-card__front::after,
+.chest-card.is-facing:hover .chest-card__front::after { animation: chest-shimmer-hover 1.6s ease-in-out infinite; }
+
+.chest-card__top { position: relative; z-index: 1; display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid color-mix(in oklch, var(--rarity) 45%, transparent); }
+.chest-card__number { display: grid; place-items: center; flex: 0 0 auto; width: 22px; height: 22px; border: 1px solid color-mix(in oklch, var(--rarity) 60%, transparent); border-radius: 6px; color: var(--rarity); background: color-mix(in oklch, var(--chest-ink) 92%, transparent); font: 900 11px monospace; }
+.chest-card__rarity { color: var(--rarity); font-size: 10px; font-weight: 900; letter-spacing: .01em; text-shadow: 0 1px 0 #000; }
+
+.chest-card__emblem { position: relative; z-index: 1; display: grid; place-items: center; width: 76px; height: 76px; margin: 4px 0 2px; }
+.chest-card__halo { position: absolute; inset: 0; border-radius: 20px; border: 2px solid color-mix(in oklch, var(--rarity) 65%, transparent); background: radial-gradient(circle, color-mix(in oklch, var(--rarity) 30%, transparent), color-mix(in oklch, var(--chest-ink) 92%, transparent) 72%); box-shadow: 0 0 18px color-mix(in oklch, var(--rarity) 40%, transparent); transform: rotate(45deg); transition: transform .25s ease; }
+.chest-card.is-facing .chest-card__halo { animation: chest-halo-spin 10s linear infinite; }
+.chest-card.is-focused .chest-card__halo,
+.chest-card:hover .chest-card__halo { box-shadow: 0 0 26px var(--rarity); border-color: #fff; }
+.chest-card__icon { position: relative; z-index: 1; width: 52px; height: 52px; margin: 0; padding: 6px; color: var(--rarity); background: transparent; border: 0; border-radius: 0; filter: drop-shadow(0 0 8px var(--rarity)); transition: transform .2s ease; }
+.chest-card.is-focused .chest-card__icon,
+.chest-card:hover .chest-card__icon { transform: scale(1.1); color: #fff; filter: drop-shadow(0 0 10px var(--rarity)); }
+
+.chest-card__title { position: relative; z-index: 1; font-size: 17px; line-height: 1.2; font-weight: 900; color: #fff; text-shadow: 0 2px 0 var(--chest-ink); }
+.chest-card__value { position: relative; z-index: 1; width: 100%; min-height: 46px; padding: 6px 7px; border: 1px solid color-mix(in oklch, var(--rarity) 25%, transparent); border-radius: 9px; background: color-mix(in oklch, var(--chest-ink) 74%, transparent); color: color-mix(in oklch, var(--foreground) 94%, #fff); font-size: 11px; line-height: 1.5; font-weight: 800; display: grid; place-items: center; }
+
+.chest-card__stack { position: relative; z-index: 1; margin-top: auto; display: flex; width: 100%; align-items: center; justify-content: space-between; padding-top: 4px; color: var(--muted-foreground); font-size: 10px; font-weight: 800; }
+.chest-card__pips { display: inline-flex; gap: 3px; }
+.chest-card__pips i { width: 10px; height: 5px; border-radius: 999px; background: color-mix(in oklch, var(--foreground) 18%, transparent); }
+.chest-card__pips i.is-filled { background: var(--rarity); box-shadow: 0 0 6px var(--rarity); }
+.chest-card__pips i.is-next { background: #fff; box-shadow: 0 0 8px var(--rarity); animation: chest-pip-blink .85s ease-in-out infinite alternate; }
+
+.chest-card__focus-tag { position: relative; z-index: 1; width: 100%; padding: 3px 6px; border-radius: 7px; color: var(--chest-ink); background: var(--rarity); font-size: 10px; font-weight: 900; letter-spacing: .01em; box-shadow: 0 0 12px color-mix(in oklch, var(--rarity) 65%, transparent); }
+.chest-card__claimed { position: absolute; inset: 40% 8px auto; z-index: 5; padding: 7px; border: 2px solid var(--accent); border-radius: 9px; color: var(--accent); background: color-mix(in oklch, var(--background) 92%, transparent); font-weight: 900; transform: rotate(-7deg); box-shadow: 0 6px 14px rgba(0,0,0,.5); }
+
+.chest-card.is-selected { animation: chest-card-pick .2s cubic-bezier(.2, 1.3, .4, 1) both !important; z-index: 10; }
+.chest-card__shards { position: absolute; inset: 50%; pointer-events: none; z-index: 11; }
+.chest-card__shards i { position: absolute; width: 8px; height: 8px; border-radius: 2px; background: var(--rarity); box-shadow: 0 0 8px var(--rarity); transform: rotate(calc(var(--shard) * 22.5deg)) translateX(8px); animation: chest-shard .22s ease-out both; }
+
+.chest-odds { max-width: 680px; padding-inline: 10px; font-size: 10px; color: var(--muted-foreground); }
+.chest-help { position: relative; z-index: 2; margin: 0; padding: 4px 12px; border-radius: 999px; background: color-mix(in oklch, var(--chest-ink) 75%, transparent); color: var(--muted-foreground); font-size: 11px; font-weight: 800; }
+
+@keyframes chest-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes chest-heading-in { from { opacity: 0; transform: translateY(-14px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes chest-drop { from { transform: translateY(-240px) scale(.75); } 75% { transform: translateY(10px) scale(1.06); } to { transform: translateY(0) scale(1); } }
 @keyframes chest-shake { 50% { transform: translateX(5px) rotate(3deg); } }
-@keyframes chest-lid-open { to { transform: translate(-35px,-30px) rotate(-35deg); } }
-@keyframes chest-spark { to { transform: rotate(calc(var(--spark) * 36deg)) translateX(70px); opacity: 0; } }
-@keyframes chest-rays-spin { to { transform: rotate(360deg); } }
-@keyframes chest-card-arrive { from { opacity: 0; transform: translateY(-80px) rotate(calc((var(--card-order) - 2) * 8deg)); } to { opacity: 1; } }
+@keyframes chest-lid-open { to { transform: translate(-36px,-32px) rotate(-38deg); } }
+@keyframes chest-spark { to { transform: rotate(calc(var(--spark) * 30deg)) translateX(82px); opacity: 0; } }
+@keyframes chest-rays-spin { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(360deg); } }
+@keyframes chest-card-arrive { from { opacity: 0; transform: translateY(96px) scale(.74) rotateZ(calc((var(--card-order) - 2) * 7deg)); } to { opacity: 1; transform: none; } }
+@keyframes chest-card-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes chest-back-flip { to { transform: rotateY(-180deg); } }
 @keyframes chest-front-flip { from { transform: rotateY(180deg); } to { transform: rotateY(360deg); } }
-@keyframes chest-card-pick { to { transform: scale(.7); filter: brightness(1.7) drop-shadow(0 0 24px var(--rarity)); } }
-@keyframes chest-shard { to { transform: rotate(calc(var(--shard) * 30deg)) translateX(80px) scale(0); opacity: 0; } }
+@keyframes chest-shimmer { from { left: -65%; opacity: 0; } 25% { opacity: 1; } to { left: 140%; opacity: 0; } }
+@keyframes chest-shimmer-hover { 0% { left: -65%; } 55%, 100% { left: 140%; } }
+@keyframes chest-halo-spin { to { transform: rotate(405deg); } }
+@keyframes chest-cursor-bob { from { transform: translate(-50%, 0); } to { transform: translate(-50%, -6px); } }
+@keyframes chest-focus-pulse { 0%, 100% { opacity: .72; transform: scale(1); } 50% { opacity: 1; transform: scale(1.03); } }
+@keyframes chest-pip-blink { from { opacity: .55; } to { opacity: 1; } }
+@keyframes chest-card-pick { to { transform: translateY(-24px) scale(.86); filter: brightness(1.85) drop-shadow(0 0 28px var(--rarity)); } }
+@keyframes chest-shard { to { transform: rotate(calc(var(--shard) * 22.5deg)) translateX(96px) scale(0); opacity: 0; } }
+
 @media (max-width: 640px) {
-  .chest-overlay { justify-content: center; gap: 6px; padding: 8px 0; }
+  .chest-overlay { justify-content: center; gap: 8px; padding: 8px 0; }
   .chest-heading h2 { font-size: 20px; }
-  .chest-cards { justify-content: flex-start; gap: 10px; overflow-x: auto; padding: 12px calc(50vw - 69px) 16px; scroll-snap-type: x mandatory; scrollbar-width: none; }
-  .chest-card { flex-basis: 138px; width: 138px; height: 260px; scroll-snap-align: center; }
-  .chest-card__front { padding: 6px; gap: 2px; }
-  .chest-card__icon { width: 48px; height: 48px; margin: 3px; padding: 6px; }
-  .chest-card__front strong { font-size: 15px; }
-  .chest-card__value { min-height: 35px; font-size: 10px; }
+  .chest-cards { justify-content: flex-start; gap: 10px; overflow-x: auto; padding: 24px calc(50vw - 74px) 16px; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .chest-card { flex-basis: 148px; width: 148px; height: 274px; scroll-snap-align: center; }
+  .chest-card__front { padding: 7px; gap: 4px; }
+  .chest-card__emblem { width: 56px; height: 56px; margin: 2px 0; }
+  .chest-card__icon { width: 40px; height: 40px; }
+  .chest-card__title { font-size: 14px; }
+  .chest-card__value { min-height: 38px; padding: 4px 5px; font-size: 10px; }
   .chest-card__rarity { font-size: 9px; }
-  .chest-help { font-size: 9px; }
-  .chest-card__shards i:nth-child(n+7), .chest-drop i:nth-child(n+6) { display: none; }
+  .chest-help { font-size: 10px; }
+  .chest-card__shards i:nth-child(n+9), .chest-drop i:nth-child(n+7) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chest-rays, .chest-drop, .chest-lid, .chest-drop i, .chest-card, .chest-card__back, .chest-card__front, .chest-card__shards i { animation: none !important; transition: none !important; }
+  .chest-overlay, .chest-heading, .chest-rays, .chest-drop, .chest-lid, .chest-drop i, .chest-card, .chest-card__tilt, .chest-card__back, .chest-card__front, .chest-card__front::after, .chest-card__halo, .chest-card__cursor, .chest-card__glow, .chest-card__pips i.is-next, .chest-card__shards i { animation: none !important; transition: none !important; }
   .chest-card__back { display: none; }
   .chest-card__front { transform: none; }
 }

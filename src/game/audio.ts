@@ -44,7 +44,7 @@ const TRACKS: Record<ThemeId | "menu", Track> = {
 
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
-export type BossTrackId = "solatri_intro" | "solatri_p1" | "solatri_p2" | "solatri_p3" | "solatri_outro" | "dark_intro" | "dark_p1" | "dark_p2" | "dark_p3" | "dark_reveal" | "dark_black_sun" | "dark_good" | "dark_bad";
+export type BossTrackId = "khashmrita_p2" | "solatri_intro" | "solatri_p1" | "solatri_p2" | "solatri_p3" | "solatri_outro" | "dark_intro" | "dark_p1" | "dark_p2" | "dark_p3" | "dark_reveal" | "dark_black_sun" | "dark_good" | "dark_bad";
 export type MusicId = ThemeId | "menu" | BossTrackId;
 
 export interface BossTrack {
@@ -88,6 +88,20 @@ const SOLATRI_HOOK_MAJOR: readonly (readonly [number, number, number])[] = SOLAT
 );
 
 export const BOSS_TRACKS: Record<BossTrackId, BossTrack> = {
+  // Khashmrita Phase 2: frantic Hijaz-flavored desert rage at 156 BPM.
+  khashmrita_p2: {
+    id: "khashmrita_p2", bpm: 156, root: 50, lengthSteps: 64, leadWave: "square",
+    lead: [
+      [0, 12, 2], [2, 13, 2], [4, 16, 4], [8, 17, 2], [10, 16, 2], [12, 13, 4],
+      [16, 12, 2], [18, 13, 2], [20, 16, 2], [22, 19, 2], [24, 17, 4], [28, 16, 4],
+      [32, 19, 2], [34, 17, 2], [36, 16, 2], [38, 13, 2], [40, 12, 4], [44, 10, 4],
+      [48, 12, 2], [50, 13, 2], [52, 16, 2], [54, 17, 2], [56, 16, 4], [60, 13, 2], [62, 12, 2],
+    ],
+    bassRoots: [0, 1, 0, -2],
+    arp: [0, 4, 7, 12, 13, 12, 7, 4],
+    doubleHats: true,
+    octaveLead: true,
+  },
   solatri_intro: {
     id: "solatri_intro", bpm: 88, root: 57, lengthSteps: 64, leadWave: "triangle",
     lead: [[0, 12, 4], [8, 15, 4], [16, 14, 4], [24, 12, 4], [32, 12, 4], [40, 15, 4], [48, 19, 6], [56, 17, 6]],
@@ -364,7 +378,7 @@ class GameAudio {
     src.start(at);
   }
 
-  sfx(kind: "jump" | "dash" | "boom" | "die" | "spring" | "checkpoint" | "finish" | "punch" | "kill" | "shot" | "charge" | "finisher" | "chestOpen" | "cardFlip" | "rareReveal" | "legendary" | "cardPick" | "shield" | "earthquake" | "fallSave" | "phase" | "platform" | "plume" | "airGun" | "airRocket" | "airBlastSm" | "airBlastMd" | "airBlastLg" | "airPhase" | "airOverheat" | "airSiren" | "airLaser" | "airDefeat" | "darkFloor" | "darkKill") {
+  sfx(kind: "jump" | "dash" | "boom" | "die" | "spring" | "checkpoint" | "finish" | "punch" | "kill" | "shot" | "charge" | "finisher" | "chestOpen" | "cardFlip" | "cardMove" | "rareReveal" | "legendary" | "cardPick" | "shield" | "earthquake" | "fallSave" | "phase" | "platform" | "plume" | "airGun" | "airRocket" | "airBlastSm" | "airBlastMd" | "airBlastLg" | "airPhase" | "airOverheat" | "airSiren" | "airLaser" | "airDefeat" | "darkFloor" | "darkKill") {
     const ctx = this.ctx;
     const out = this.sfxGain;
     if (!ctx || !out || this.settings.sfx === 0) return;
@@ -377,6 +391,9 @@ class GameAudio {
         break;
       case "cardFlip":
         [660, 880, 1100].forEach((f, i) => this.note(out, "square", f, t + i * 0.045, 0.08, 0.18));
+        break;
+      case "cardMove":
+        this.note(out, "triangle", 760, t, 0.045, 0.12, 920);
         break;
       case "rareReveal":
         [523, 784, 1175].forEach((f, i) => this.note(out, "triangle", f, t + i * 0.06, 0.16, 0.28));

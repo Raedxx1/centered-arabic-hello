@@ -8,7 +8,7 @@ export const MAX_LEVEL_FRAMES = 36_000; // ten minutes per world
 /** The three-phase final boss gets twenty minutes: retries restart a phase, not the fight. */
 export const MAX_FINALE_FRAMES = 72_000;
 export const MAX_RLE_VALUES = 200_000;
-export const GAME_VERSION = "19";
+export const GAME_VERSION = "20";
 
 export function assertCurrentGameVersion(version: string) {
   if (version !== GAME_VERSION) throw new Error("تغيّرت قواعد اللعبة؛ حدّث الصفحة وابدأ جولة جديدة");

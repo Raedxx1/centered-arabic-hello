@@ -53,7 +53,7 @@ import { DEFAULT_SKIN, SKINS, SKIN_STORAGE_KEY, isSkinId, skinById, type SkinId 
 import { shouldPauseForFullscreenExit, shouldPauseForVisibility, type PauseReason } from "@/game/pause";
 import { StageAudio } from "@/game/stageAudio";
 import { BOSS_SEEN_KEYS, cinematicLine, createCinematic, advanceCinematic, cinematicAutoDone, cinematicCard, cinematicChoice, endingScene, skipToChoice, recordGameplayStep, canCompleteAfterCinematic, type BossCinematic, type BossId, type CinematicKind } from "@/game/bossCinematic";
-import { EV_BOSS_HIT, EV_BOSS_HURT, EV_BOSS_DEFEAT } from "@/game/boss";
+import { BOSS_RULES, EV_BOSS_HIT, EV_BOSS_HURT, EV_BOSS_DEFEAT } from "@/game/boss";
 import {
   EV_AIR_BLAST_LG, EV_AIR_BLAST_MD, EV_AIR_BLAST_SM, EV_AIR_DEFEAT, EV_AIR_DODGE,
   EV_AIR_GUN, EV_AIR_LASER, EV_AIR_MEGA_SIREN, EV_AIR_OVERHEAT, EV_AIR_PHASE, EV_AIR_ROCKET,
@@ -179,8 +179,8 @@ type Mode = "speedrun" | "practice";
 const bossIdOf = (lv: Level): BossId => (lv.finale ? "xdream_dark" : lv.aerial ? "solatri" : "khashmrita");
 /** Combat music of the final boss follows the phase the sim is in. */
 const darkTrack = (phase: number) => (phase >= 2 ? "dark_p3" : phase >= 1 ? "dark_p2" : "dark_p1");
-/** P1→P2 plays the first fall; P2→P3 plays the reveal and the fall into the Abyss. */
-const transitionScene = (to: number): CinematicKind => (to >= 2 ? "fall2" : "fall1");
+/** P1→P2 plays Khashmrita's phase2 rage or the first fall; P2→P3 plays the reveal and the fall into the Abyss. */
+const transitionScene = (lv: Level, to: number): CinematicKind => (lv.boss ? "phase2" : to >= 2 ? "fall2" : "fall1");
 
 interface Split {
   name: string;
@@ -361,11 +361,12 @@ export function GameCanvas() {
     audio.setDuck(false);
     if (bossId === "solatri" && scene?.kind === "intro") audio.playMusic("solatri_p1");
     if (bossId === "xdream_dark" && scene?.kind === "intro") audio.playMusic("dark_p1");
-    if ((scene?.kind === "fall1" || scene?.kind === "fall2") && simRef.current.pendingTransition >= 0) {
-      // The untimed scene is over: swap the arena. The verifier does the same with no input.
+    if ((scene?.kind === "fall1" || scene?.kind === "fall2" || scene?.kind === "phase2") && simRef.current.pendingTransition >= 0) {
+      // The untimed scene is over: swap the arena / enter phase 2. The verifier does the same with no input.
       completeTransition(levelRef.current, simRef.current);
       audio.sfx("airPhase");
-      audio.playMusic(darkTrack(simRef.current.dark?.phase ?? 1));
+      if (bossId === "khashmrita") audio.playMusic("khashmrita_p2");
+      else audio.playMusic(darkTrack(simRef.current.dark?.phase ?? 1));
     }
     cinematicRef.current = null;
     rendererRef.current.cinematic = null;
@@ -469,7 +470,7 @@ export function GameCanvas() {
     }
     const unlock = () => {
       audio.unlock();
-      audio.playMusic(screenRef.current.kind === "play" ? (levelRef.current.aerial ? "solatri_p1" : levelRef.current.finale ? darkTrack(simRef.current.dark?.phase ?? 0) : levelRef.current.theme) : "menu");
+      audio.playMusic(screenRef.current.kind === "play" ? (levelRef.current.aerial ? "solatri_p1" : levelRef.current.finale ? darkTrack(simRef.current.dark?.phase ?? 0) : levelRef.current.boss && simRef.current.boss?.stage === 2 ? "khashmrita_p2" : levelRef.current.theme) : "menu");
     };
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
@@ -1025,7 +1026,7 @@ export function GameCanvas() {
       } else if (runningRef.current && s.pendingTransition >= 0) {
         // A halted phase transition always goes through its untimed scene.
         acc = 0;
-        beginCinematic(transitionScene(s.pendingTransition));
+        beginCinematic(transitionScene(lv, s.pendingTransition));
       } else if (runningRef.current && s.pendingChest >= 0) {
         acc = 0;
       } else if (runningRef.current) {
@@ -1100,7 +1101,7 @@ export function GameCanvas() {
             bossIntroPlayedRef.current = true; beginCinematic("intro"); acc = 0; break;
           }
           if (s.dark && s.dark.phase === 2 && !s.dark.cleared) audio.playMusic(s.dark.attack === "blacksun" && s.dark.t < 300 ? "dark_black_sun" : "dark_p3");
-          if (s.pendingTransition >= 0) { audio.sfx("darkFloor"); beginCinematic(transitionScene(s.pendingTransition)); acc = 0; break; }
+          if (s.pendingTransition >= 0) { audio.sfx(s.boss ? "airPhase" : "darkFloor"); beginCinematic(transitionScene(lv, s.pendingTransition)); acc = 0; break; }
           if (s.dark?.cleared && !bossDefeatPlayedRef.current && !killFreezeDoneRef.current) {
             killFreezeDoneRef.current = true; killFreezeRef.current = graphicsRef.current === "calm" ? 1 : 900;
             audio.sfx("darkKill"); audio.setDuck(true); acc = 0; break;
@@ -1108,6 +1109,7 @@ export function GameCanvas() {
           if (s.dark?.cleared && !bossDefeatPlayedRef.current) {
             bossDefeatPlayedRef.current = true; beginCinematic("defeat"); acc = 0; break;
           }
+          if (s.boss && s.boss.phase !== "defeated" && !cinematicRef.current) audio.playMusic(s.boss.stage === 2 ? "khashmrita_p2" : lv.theme);
           if (s.boss && s.boss.phase !== "dormant" && !bossIntroPlayedRef.current) {
             bossIntroPlayedRef.current = true; beginCinematic("intro"); acc = 0; break;
           }
@@ -1266,7 +1268,7 @@ export function GameCanvas() {
               )}
             </div>
           )}
-          {playing && bossHealth && <p className="sr-only" role="status">صحة خشمريتا: {bossHealth.hp} من 12. صحتك: {bossHealth.playerHp} من 3.</p>}
+          {playing && bossHealth && <p className="sr-only" role="status">صحة خشمريتا: {bossHealth.hp} من {BOSS_RULES.health}. صحتك: {bossHealth.playerHp} من 3.</p>}
 
           {screen.kind === "play" && controls.showAimCursor && (
             <div

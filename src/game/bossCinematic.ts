@@ -11,7 +11,7 @@ export const BOSS_SEEN_KEYS = {
 export type BossId = "khashmrita" | "solatri" | "xdream_dark";
 /** "fall1" is the finale's P1→P2 transition: three lines, then the floor-break fall (a timed visual, still untimed for the replay). */
 /** "fall2" is the P2→P3 reveal: four lines (the name card slams in on the third), then the fall into the Abyss. */
-export type CinematicKind = "intro" | "defeat" | "fall1" | "fall2" | "ending_good" | "ending_bad";
+export type CinematicKind = "intro" | "phase2" | "defeat" | "fall1" | "fall2" | "ending_good" | "ending_bad";
 export const FALL_SCENE_MS = 3400;
 export interface BossCinematic {
   kind: CinematicKind;
@@ -26,7 +26,7 @@ export interface BossCinematic {
 export const CINEMATIC_LINE_COUNT = {
   intro: 5,
   defeat: 3,
-  khashmrita: { intro: 5, defeat: 3 },
+  khashmrita: { intro: 5, phase2: 3, defeat: 3 },
   // The last line of Solatri's defeat is the teaser for the final boss.
   solatri: { intro: 6, defeat: 5 },
   // "defeat" is the kneeling scene (6.3): two lines, then the choice slot. Each ending is three lines and its cards.
@@ -153,6 +153,10 @@ export function cinematicLine(scene: BossCinematic): { speaker: string; text: st
     { speaker: "خشمريتا", text: "عشر سنين وأنتم تتمسخرون: «خشمه يوصل قبله بربع ساعة»… اليوم يوم الحساب!" },
     { speaker: name, text: "والله ما قلتها… أنا قلت «يوصل قبله بعشر دقايق» بس." },
     { speaker: "خشمريتا", text: "خلاص! جهّز روحك… العطسة ذي محفوظة لك من رمضان!" },
+  ] : scene.kind === "phase2" ? [
+    { speaker: "خشمريتا", text: "أح… خلاص كفاية! طيّحت هيبتي قدام الجمهور!" },
+    { speaker: name, text: "أوه، بدأ يعطس بجد… انتبهوا يا جماعة!" },
+    { speaker: "خشمريتا", text: "الزكام تحوّل لغضب… استعد لعاصفة المخاط الملكية!" },
   ] : [
     { speaker: "خشمريتا", text: "لا لا لا… مو عدل! أنا اليوم مزكوم، ما كنت بكامل قوتي!" },
     { speaker: name, text: "ولا يهمك، المرة الجاية جيب معك مناديل… كرتون كامل." },

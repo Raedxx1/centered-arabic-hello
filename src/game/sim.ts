@@ -4,7 +4,7 @@ import { IN_AIM_DOWN, IN_AIM_LEFT, IN_AIM_RIGHT, IN_AIM_UP, IN_ATTACK, IN_RANGED
 import { TILE, tileAt, type Level } from "./level";
 import { activePlatformMask, collisionLevel, gateOpen, platformPosition, platformSolid, pressStageSwitches, stageHits, ziplinePoint } from "./stageMechanics";
 import { breakCages, breakCrystal, darkMirror, mirrorShot, createDark, damageDark, darkBody, darkCollisionTiles, darkMechanics, darkTangible, hashDark, killCrow, reflectDarkShot, shotRadius, updateFinale, DARK_TUNING, type DarkState } from "./dark";
-import { bossBody, damageBoss, createBoss, hashBoss, updateBoss, type BossState } from "./boss";
+import { bossBody, BOSS_RULES, damageBoss, createBoss, hashBoss, updateBoss, type BossState } from "./boss";
 import { createAirState, hashAir, stepAir, type AirState } from "./air";
 import { CAMPAIGN_LEVELS } from "./level";
 import { CARD_SEASON_SEED, addCard, cardStats, chestPickCount, emptyLoadout, normalizeLoadout, rollOffer, type Loadout } from "./cards";
@@ -983,7 +983,26 @@ export function chooseChest(s: SimState, offerIndex: number) {
  * Takes no input and no picks, so the client (after its untimed cinematic) and the verifier agree.
  */
 export function completeTransition(level: Level, s: SimState) {
-  if (s.pendingTransition < 0 || !level.finale || !s.dark) throw new Error("لا يوجد انتقال طور معلّق");
+  if (s.pendingTransition < 0) throw new Error("لا يوجد انتقال طور معلّق");
+  if (level.boss && s.boss) {
+    s.boss.stage = 2;
+    s.boss.transition = false;
+    s.boss.phase = "recover";
+    s.boss.timer = 42;
+    s.boss.cycle = 0;
+    s.boss.rep = 0;
+    s.boss.hitFlash = 0;
+    s.boss.invuln = 0;
+    s.boss.playerHp = BOSS_RULES.playerHealth;
+    s.boss.y = (level.boss.floor - 64) * SUB;
+    s.boss.projectiles = [];
+    s.pendingTransition = -1;
+    s.playerShots = [];
+    s.invuln = 0;
+    s.prevInput = 0;
+    return;
+  }
+  if (!level.finale || !s.dark) throw new Error("لا يوجد انتقال طور معلّق");
   const prior = s.dark;
   s.dark = createDark(level.finale, s.pendingTransition);
   s.dark.landing = DARK_TUNING.landing;
@@ -1041,7 +1060,7 @@ function applyElectricDash(s: SimState) {
     if (shot.life > 0 && overlaps(box, { x: Math.floor(shot.x / SUB) - r, y: Math.floor(shot.y / SUB) - r, w: r * 2, h: r * 2 })) breakShot(s, shot);
   }
   if (s.boss) for (const shot of s.boss.projectiles) {
-    const r = shot.kind === "wave" ? 6 : 4;
+    const r = shot.kind === "wave" ? 6 : shot.kind === "mucus" ? 5 : 4;
     if (shot.life > 0 && overlaps(box, { x: Math.floor(shot.x / SUB) - r, y: Math.floor(shot.y / SUB) - r, w: r * 2, h: r * 2 })) breakShot(s, shot);
   }
 }
@@ -1104,7 +1123,7 @@ export function step(level: Level, s: SimState, input: number): SimState {
       s.bossHits = 0;
       s.lastSafeX = s.player.x;
       s.lastSafeY = s.player.y;
-      if (level.boss && s.boss?.phase !== "defeated") s.boss = createBoss(level.boss);
+      if (level.boss && s.boss?.phase !== "defeated") s.boss = createBoss(level.boss, s.boss?.stage === 2 ? 2 : 1);
       // Phase checkpoint: the finale restarts the current phase with full hearts and a whole arena.
       if (level.finale && s.dark) {
         const flawlessMask = s.dark.flawlessMask;
@@ -1294,9 +1313,19 @@ export function step(level: Level, s: SimState, input: number): SimState {
   const required = (level.mechanics?.switches ?? []).reduce((mask, button) => mask | (1 << button.id), 0);
   if (level.boss && s.boss) {
     updatePlayerShots(level, s);
+    if (s.boss.transition) {
+      s.pendingTransition = 1;
+      s.playerShots = [];
+      return s;
+    }
     const stats = cardStats(s.loadout);
     const result = updateBoss(level.boss, s.boss, p, box => attackHitsBox(p, box, stats.reachPx, stats.halfWidthPx), () => absorbBossHit(s));
     s.events |= result.events;
+    if (s.boss.transition) {
+      s.pendingTransition = 1;
+      s.playerShots = [];
+      return s;
+    }
     if (result.lethal) { die(s); return s; }
   }
   if (level.finale && s.dark) {

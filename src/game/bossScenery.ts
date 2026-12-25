@@ -175,8 +175,8 @@ export function drawBossScenery(ctx: CanvasRenderingContext2D, arena: BossArena,
     ctx.fillStyle = c.light; ctx.globalAlpha = .08 + Math.sin(t / 35 + i) ** 2 * .16; ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
   }
   ctx.globalAlpha = 1;
-  if (b.hp <= 6 && b.phase !== 'defeated') {
-    ctx.fillStyle = c.fabric; ctx.globalAlpha = .035 + Math.sin(t / 24) ** 2 * .025; ctx.fillRect(0, 520, 448, 280);
+  if ((b.stage === 2 || b.hp <= 6) && b.phase !== 'defeated') {
+    ctx.fillStyle = c.fabric; ctx.globalAlpha = (b.stage === 2 ? .06 : .035) + Math.sin(t / 24) ** 2 * .03; ctx.fillRect(0, 520, 448, 280);
   }
   ctx.restore();
 }
